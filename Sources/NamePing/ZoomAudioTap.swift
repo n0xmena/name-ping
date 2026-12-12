@@ -25,12 +25,7 @@ final class ZoomAudioTap: @unchecked Sendable {
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
     private var ioProcID: AudioDeviceIOProcID?
     private var continuation: AsyncStream<AudioChunk>.Continuation?
-    private var converter: AVAudioConverter?
-    private var inputFormat: AVAudioFormat?
-    private let outputFormat = AVAudioFormat(
-        commonFormat: .pcmFormatFloat32, sampleRate: AudioChunk.sampleRate, channels: 1, interleaved: false
-    )!
-
+    private var converter: TapConverter?
     func start(processes: [AudioObjectID]) throws -> AsyncStream<AudioChunk> {
         do {
             return try startTap(processes: processes)
@@ -50,7 +45,6 @@ final class ZoomAudioTap: @unchecked Sendable {
                 ioProcID = nil
                 self.continuation = nil
                 converter = nil
-                inputFormat = nil
             }
             return (tapID, aggregateID, ioProcID, self.continuation)
         }
@@ -84,15 +78,13 @@ final class ZoomAudioTap: @unchecked Sendable {
         try check(AudioHardwareCreateProcessTap(description, &tap), "create tap")
         lock.withLock { tapID = tap }
 
-        let outputUID = try Self.defaultOutputDeviceUID()
+        // A tap-only aggregate has no physical input streams, even on a duplex route.
         let aggregateDescription: [String: Any] = [
             kAudioAggregateDeviceNameKey: "NamePing Zoom tap",
             kAudioAggregateDeviceUIDKey: UUID().uuidString,
-            kAudioAggregateDeviceMainSubDeviceKey: outputUID,
             kAudioAggregateDeviceIsPrivateKey: true,
             kAudioAggregateDeviceIsStackedKey: false,
             kAudioAggregateDeviceTapAutoStartKey: true,
-            kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: outputUID]],
             kAudioAggregateDeviceTapListKey: [[
                 kAudioSubTapDriftCompensationKey: true,
                 kAudioSubTapUIDKey: description.uuid.uuidString,
@@ -104,13 +96,11 @@ final class ZoomAudioTap: @unchecked Sendable {
 
         var asbd = AudioStreamBasicDescription()
         try Self.getProperty(tap, kAudioTapPropertyFormat, into: &asbd, "read tap format")
-        guard let inputFormat = AVAudioFormat(streamDescription: &asbd),
-              let converter = AVAudioConverter(from: inputFormat, to: outputFormat)
-        else { throw TapError.unsupportedFormat }
+        guard let inputFormat = AVAudioFormat(streamDescription: &asbd) else { throw TapError.unsupportedFormat }
+        let converter = try TapConverter(format: inputFormat)
 
         let (stream, continuation) = AsyncStream.makeStream(of: AudioChunk.self, bufferingPolicy: .bufferingNewest(64))
         lock.withLock {
-            self.inputFormat = inputFormat
             self.converter = converter
             self.continuation = continuation
         }
@@ -127,33 +117,18 @@ final class ZoomAudioTap: @unchecked Sendable {
     // MARK: IO (runs on `queue`)
 
     private func process(_ bufferList: UnsafePointer<AudioBufferList>) {
-        guard let (inputFormat, converter, continuation) = lock.withLock({ () -> (AVAudioFormat, AVAudioConverter, AsyncStream<AudioChunk>.Continuation)? in
-            guard let f = self.inputFormat, let c = self.converter, let k = self.continuation else { return nil }
-            return (f, c, k)
+        guard let (converter, continuation) = lock.withLock({ () -> (TapConverter, AsyncStream<AudioChunk>.Continuation)? in
+            guard let c = self.converter, let k = self.continuation else { return nil }
+            return (c, k)
         }) else { return }
-
-        guard let input = AVAudioPCMBuffer(pcmFormat: inputFormat, bufferListNoCopy: bufferList, deallocator: nil),
-              input.frameLength > 0
-        else { return }
-        let capacity = AVAudioFrameCount(Double(input.frameLength) * AudioChunk.sampleRate / inputFormat.sampleRate) + 32
-        guard let output = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: capacity) else { return }
-
-        let fed = FedFlag()
-        var error: NSError?
-        converter.convert(to: output, error: &error) { _, status in
-            if fed.value {
-                status.pointee = .noDataNow
-                return nil
+        do {
+            if let samples = try converter.convert(bufferList) {
+                continuation.yield(AudioChunk(samples: samples))
             }
-            fed.value = true
-            status.pointee = .haveData
-            return input
+        } catch {
+            continuation.finish()
         }
-        guard error == nil, output.frameLength > 0, let channel = output.floatChannelData?[0] else { return }
-        continuation.yield(AudioChunk(samples: Array(UnsafeBufferPointer(start: channel, count: Int(output.frameLength)))))
     }
-
-    private final class FedFlag: @unchecked Sendable { var value = false }
 
     // MARK: Core Audio helpers
 
@@ -200,14 +175,5 @@ final class ZoomAudioTap: @unchecked Sendable {
             return ZoomProcess(id: id, pid: pid, bundleID: bundleID, verifiedBundle: bundle)
         }
         return ZoomProcess.select(records, clients: clients)
-    }
-
-    private static func defaultOutputDeviceUID() throws -> String {
-        var device = AudioObjectID(kAudioObjectUnknown)
-        try getProperty(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultSystemOutputDevice, into: &device, "find output device")
-        guard let uid = stringProperty(device, kAudioDevicePropertyDeviceUID) else {
-            throw TapError.coreAudio("read output device UID", -1)
-        }
-        return uid
     }
 }

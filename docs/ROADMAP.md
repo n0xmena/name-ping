@@ -14,7 +14,7 @@ Flow: Astra fixes in its own T3 worktree -> fresh read-only Astra review -> CHAN
 - [x] 2. Capture only the real Zoom app and its own audio helpers.
 - [x] 3. Duplicate-check resets per listening session (second meeting no longer drops mentions).
 - [x] 4. Follow Zoom audio helpers that appear or restart mid-meeting.
-- [ ] 5. Handle USB/duplex audio interfaces (no silently dropped audio).
+- [x] 5. Handle USB/duplex audio interfaces (no silently dropped audio).
 - [ ] 6. Recover when the output device changes or is unplugged mid-call.
 - [ ] 7. Whisper never loses audio while loading or thinking.
 - [ ] 8. A failed speech engine stops cleanly, shows the problem and recovers.
