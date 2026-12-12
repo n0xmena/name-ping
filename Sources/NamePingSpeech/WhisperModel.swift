@@ -60,20 +60,13 @@ public enum WhisperModel {
         let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         let task = session.downloadTask(with: remoteURL)
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                delegate.continuation = continuation
-                task.resume()
-            }
-        } onCancel: {
-            task.cancel()
-        }
+        try await delegate.registration.wait(start: { task.resume() }, cancel: { task.cancel() })
     }
 
     private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         let destination: URL
         let progress: @Sendable (Double) -> Void
-        var continuation: CheckedContinuation<Void, Error>?
+        let registration = DownloadRegistration()
         private var moveError: Error?
 
         init(destination: URL, progress: @escaping @Sendable (Double) -> Void) {
@@ -99,11 +92,10 @@ public enum WhisperModel {
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
             if let error = error ?? moveError {
-                continuation?.resume(throwing: error)
+                registration.complete(.failure(error))
             } else {
-                continuation?.resume()
+                registration.complete(.success(()))
             }
-            continuation = nil
         }
     }
 }

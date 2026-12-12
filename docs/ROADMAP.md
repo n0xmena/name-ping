@@ -40,7 +40,7 @@ Flow: Astra fixes in its own T3 worktree -> fresh read-only Astra review -> CHAN
 
 ### Low
 - [x] 26. Screenshot mode can never capture real speech.
-- [ ] 27. Download cancel race.
+- [x] 27. Download cancel race.
 - [ ] 28. Simplify engine/language selection.
 
 ## v0.2.0 - New features
