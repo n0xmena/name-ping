@@ -26,6 +26,37 @@ final class ZoomAudioTap: @unchecked Sendable {
     private var ioProcID: AudioDeviceIOProcID?
     private var continuation: AsyncStream<AudioChunk>.Continuation?
     private var converter: TapConverter?
+    private var callbacks = 0
+    private var health: CaptureHealth?
+
+    func heardSound() { health?.heardSound(at: ProcessInfo.processInfo.systemUptime) }
+
+    func checkHealth() -> (restart: Bool, active: Bool) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let count = lock.withLock { callbacks }
+        let restart = health?.needsRestart(route: try? currentRoute(), callbacks: count, now: now) ?? true
+        return (restart, health?.active(at: now) ?? false)
+    }
+
+    private func currentRoute() throws -> CaptureRoute {
+        var output = AudioObjectID(kAudioObjectUnknown)
+        try Self.getProperty(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice,
+                             into: &output, "read output route")
+        for device in [output, aggregateID] {
+            var alive: UInt32 = 0
+            try Self.getProperty(device, kAudioDevicePropertyDeviceIsAlive, into: &alive, "check device")
+            guard alive != 0 else { throw TapError.coreAudio("device unavailable", -1) }
+        }
+        var tap = AudioStreamBasicDescription()
+        var input = AudioStreamBasicDescription()
+        try Self.getProperty(tapID, kAudioTapPropertyFormat, into: &tap, "read tap format")
+        try Self.getProperty(aggregateID, kAudioDevicePropertyStreamFormat, into: &input, "read aggregate input",
+                             scope: kAudioObjectPropertyScopeInput)
+        guard let format = AVAudioFormat(streamDescription: &input),
+              let tapFormat = AVAudioFormat(streamDescription: &tap) else { throw TapError.unsupportedFormat }
+        return CaptureRoute(output: output, format: format, tapFormat: tapFormat)
+    }
+
     func start(processes: [AudioObjectID]) throws -> AsyncStream<AudioChunk> {
         do {
             return try startTap(processes: processes)
@@ -94,10 +125,9 @@ final class ZoomAudioTap: @unchecked Sendable {
         try check(AudioHardwareCreateAggregateDevice(aggregateDescription as CFDictionary, &aggregate), "create aggregate device")
         lock.withLock { aggregateID = aggregate }
 
-        var asbd = AudioStreamBasicDescription()
-        try Self.getProperty(tap, kAudioTapPropertyFormat, into: &asbd, "read tap format")
-        guard let inputFormat = AVAudioFormat(streamDescription: &asbd) else { throw TapError.unsupportedFormat }
-        let converter = try TapConverter(format: inputFormat)
+        let route = try currentRoute()
+        health = CaptureHealth(route: route, now: ProcessInfo.processInfo.systemUptime)
+        let converter = try TapConverter(format: route.format)
 
         let (stream, continuation) = AsyncStream.makeStream(of: AudioChunk.self, bufferingPolicy: .bufferingNewest(64))
         lock.withLock {
@@ -119,6 +149,7 @@ final class ZoomAudioTap: @unchecked Sendable {
     private func process(_ bufferList: UnsafePointer<AudioBufferList>) {
         guard let (converter, continuation) = lock.withLock({ () -> (TapConverter, AsyncStream<AudioChunk>.Continuation)? in
             guard let c = self.converter, let k = self.continuation else { return nil }
+            callbacks += 1
             return (c, k)
         }) else { return }
         do {
@@ -142,8 +173,10 @@ final class ZoomAudioTap: @unchecked Sendable {
         )
     }
 
-    private static func getProperty<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, into value: inout T, _ step: String) throws {
+    private static func getProperty<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, into value: inout T, _ step: String,
+                                       scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) throws {
         var address = address(selector)
+        address.mScope = scope
         var size = UInt32(MemoryLayout<T>.size)
         let status = withUnsafeMutablePointer(to: &value) { AudioObjectGetPropertyData(object, &address, 0, nil, &size, $0) }
         guard status == noErr else { throw TapError.coreAudio(step, status) }

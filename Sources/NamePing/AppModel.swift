@@ -72,6 +72,7 @@ final class AppModel {
     @ObservationIgnored private let processes = ProcessMonitor()
     @ObservationIgnored private var tap: ZoomAudioTap?
     @ObservationIgnored private var listenTask: Task<Void, Never>?
+    @ObservationIgnored private var healthTask: Task<Void, Never>?
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var highlightTask: Task<Void, Never>?
     @ObservationIgnored private var modelDownload: Task<URL, Error>?
@@ -320,7 +321,20 @@ final class AppModel {
             }
             captureError = nil
             self.tap = tap
-            await pipeline.run(transcriber: transcriber, audio: monitorActivity(audio)) { event in
+            healthTask = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    guard !Task.isCancelled, let self, self.tap === tap else { return }
+                    let status = tap.checkHealth()
+                    self.zoomAudioActive = status.active
+                    if status.restart {
+                        self.stopRun()
+                        self.reconcile()
+                        return
+                    }
+                }
+            }
+            await pipeline.run(transcriber: transcriber, audio: monitorActivity(audio, tap: tap)) { event in
                 await self.record(event)
             }
         }
@@ -345,20 +359,19 @@ final class AppModel {
     }
 
     /// Passes audio through and tracks whether Zoom is actually making sound.
-    private func monitorActivity(_ audio: AsyncStream<AudioChunk>) -> AsyncStream<AudioChunk> {
+    private func monitorActivity(_ audio: AsyncStream<AudioChunk>, tap: ZoomAudioTap) -> AsyncStream<AudioChunk> {
         let (output, continuation) = AsyncStream.makeStream(of: AudioChunk.self, bufferingPolicy: .bufferingNewest(64))
         let task = Task.detached { [self] in
-            var lastSound = Date.distantPast, lastCheck = Date.distantPast, active = false
+            var lastUpdate = -TimeInterval.infinity
             for await chunk in audio {
                 continuation.yield(chunk)
-                let now = Date()
-                if WhisperTranscriber.rms(chunk.samples) > 0.003 { lastSound = now }
-                guard now.timeIntervalSince(lastCheck) >= 1 else { continue }
-                lastCheck = now
-                let isActive = now.timeIntervalSince(lastSound) < 10
-                if isActive != active {
-                    active = isActive
-                    await MainActor.run { self.zoomAudioActive = isActive }
+                let now = ProcessInfo.processInfo.systemUptime
+                guard now - lastUpdate >= 0.5, WhisperTranscriber.rms(chunk.samples) > 0.003 else { continue }
+                lastUpdate = now
+                await MainActor.run {
+                    guard self.tap === tap else { return }
+                    tap.heardSound()
+                    self.zoomAudioActive = true
                 }
             }
             continuation.finish()
@@ -384,6 +397,8 @@ final class AppModel {
     private func stopRun() {
         retryTask?.cancel()
         retryTask = nil
+        healthTask?.cancel()
+        healthTask = nil
         listenTask?.cancel()
         listenTask = nil
         tap?.stop()
