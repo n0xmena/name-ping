@@ -23,23 +23,25 @@ public actor MentionPipeline {
         transcriber: any Transcriber,
         audio: AsyncStream<AudioChunk>,
         onMention: @escaping @Sendable (MentionEvent) async -> Void
-    ) async {
+    ) async throws {
         guard !Task.isCancelled else { return }
         let id = UUID()
         runID = id
         active?.stop()
         active = transcriber
         matcher.beginSession()
+        defer {
+            if runID == id {
+                active = nil
+                transcriber.stop()
+            }
+        }
         let segments = transcriber.start(audio: audio)
-        for await segment in segments {
+        for try await segment in segments {
             guard runID == id, !Task.isCancelled else { break }
             if let event = matcher.process(segment, now: clock()) {
                 await onMention(event)
             }
-        }
-        if runID == id {
-            active = nil
-            transcriber.stop()
         }
     }
 }

@@ -34,8 +34,8 @@ public final class AppleTranscriber: Transcriber, @unchecked Sendable {
         }
     }
 
-    public func start(audio: AsyncStream<AudioChunk>) -> AsyncStream<TranscriptSegment> {
-        let (stream, continuation) = AsyncStream.makeStream(of: TranscriptSegment.self)
+    public func start(audio: AsyncStream<AudioChunk>) -> TranscriptStream {
+        let (stream, continuation) = TranscriptStream.makeStream()
         let (locales, hints) = (locales, hints)
         let task = Task {
             var lanes: [(analyzer: SpeechAnalyzer, input: AsyncStream<AnalyzerInput>.Continuation, converter: ChunkConverter)] = []

@@ -86,17 +86,15 @@ struct EndToEndTests {
 
     private func check(_ clip: Clip, transcriber: any Transcriber, label: String) async throws {
         let samples = try Voices.synthesize(clip.text, language: clip.language)
-        let recorder = SegmentRecorder(transcriber)
         let events = Events()
         let pipeline = MentionPipeline(matcher: NameMatcher(profile: Self.profile))
-        await pipeline.run(transcriber: recorder, audio: Self.stream(samples)) { await events.add($0) }
+        try await pipeline.run(transcriber: transcriber, audio: Self.stream(samples)) { await events.add($0) }
 
         let mentions = await events.all
-        print("[e2e] \(label) \(clip.testDescription): heard \(recorder.finalTexts) → \(mentions.map(\.matchedVariant))")
         if clip.mentionsName {
-            #expect(mentions.count == 1, "\(label) heard \(recorder.finalTexts)")
+            #expect(mentions.count == 1, "\(label)")
         } else {
-            #expect(mentions.isEmpty, "\(label) heard \(recorder.finalTexts)")
+            #expect(mentions.isEmpty, "\(label)")
         }
     }
 
@@ -116,33 +114,6 @@ struct EndToEndTests {
 private actor Events {
     var all: [MentionEvent] = []
     func add(_ e: MentionEvent) { all.append(e) }
-}
-
-/// Passes segments through and remembers them for the test log (`~` marks partial segments).
-private final class SegmentRecorder: Transcriber, @unchecked Sendable {
-    private let inner: any Transcriber
-    private let lock = NSLock()
-    private var texts: [String] = []
-
-    init(_ inner: any Transcriber) { self.inner = inner }
-
-    var finalTexts: [String] { lock.withLock { texts } }
-
-    func start(audio: AsyncStream<AudioChunk>) -> AsyncStream<TranscriptSegment> {
-        let segments = inner.start(audio: audio)
-        let (stream, continuation) = AsyncStream.makeStream(of: TranscriptSegment.self)
-        Task {
-            for await segment in segments {
-                let mark = segment.isFinal ? "" : "~"
-                lock.withLock { texts.append("\(mark)[\(String(format: "%.1f-%.1f", segment.start, segment.end))] \(segment.text)") }
-                continuation.yield(segment)
-            }
-            continuation.finish()
-        }
-        return stream
-    }
-
-    func stop() { inner.stop() }
 }
 
 enum Voices {

@@ -69,6 +69,7 @@ final class AppModel {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let notifier = Notifier()
     @ObservationIgnored private let pipeline: MentionPipeline
+    private let recovery = EngineRecovery()
     @ObservationIgnored private let processes = ProcessMonitor()
     @ObservationIgnored private var tap: ZoomAudioTap?
     @ObservationIgnored private var listenTask: Task<Void, Never>?
@@ -164,6 +165,13 @@ final class AppModel {
             case .ready, .notDownloaded:
                 break
             }
+        }
+        if let problem = recovery.problem {
+            return StatusLine(title: problem, detail: recovery.exhausted ? "Try again" : "Retrying…",
+                              isProblem: true, detailAction: { [weak self] in
+                                  self?.stopListening()
+                                  self?.reconcile()
+                              }, toggleOn: true, toggleEnabled: true)
         }
         let detail = alertsPermission == .allowed
             ? "\(profile.orderedLanguages.map(\.displayName).joined(separator: ", ")) · \(engineName)"
@@ -290,9 +298,10 @@ final class AppModel {
         do {
             try processes.start { [weak self] ids in
                 self?.stopRun()
+                self?.recovery.reset()
                 if !ids.isEmpty { self?.startListening() }
             }
-            if !processes.ids.isEmpty, listenTask == nil { startListening() }
+            if !processes.ids.isEmpty, listenTask == nil, retryTask == nil, !recovery.exhausted { startListening() }
         } catch {
             captureError = error.localizedDescription
             scheduleRetry()
@@ -334,9 +343,17 @@ final class AppModel {
                     }
                 }
             }
-            await pipeline.run(transcriber: transcriber, audio: monitorActivity(audio, tap: tap)) { event in
-                await self.record(event)
+            let id = recovery.begin()
+            let failure: SpeechFailure
+            do {
+                try await pipeline.run(transcriber: transcriber, audio: monitorActivity(audio, tap: tap)) { event in
+                    await self.record(event, run: id)
+                }
+                failure = .ended
+            } catch {
+                failure = error as? SpeechFailure ?? .ended
             }
+            if recovery.finish(id, failure: failure, teardown: stopRun) { scheduleRetry() }
         }
     }
 
@@ -390,11 +407,13 @@ final class AppModel {
     }
 
     private func stopListening() {
+        recovery.reset()
         processes.stop()
         stopRun()
     }
 
     private func stopRun() {
+        recovery.invalidate()
         retryTask?.cancel()
         retryTask = nil
         healthTask?.cancel()
@@ -407,7 +426,8 @@ final class AppModel {
         captureError = nil
     }
 
-    private func record(_ event: MentionEvent) {
+    private func record(_ event: MentionEvent, run: UUID) {
+        guard recovery.current == run else { return }
         recentMentions.insert(event, at: 0)
         if recentMentions.count > 5 { recentMentions.removeLast(recentMentions.count - 5) }
         highlight()

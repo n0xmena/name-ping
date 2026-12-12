@@ -9,7 +9,7 @@ private final class SlowDecoder: WhisperDecoding, @unchecked Sendable {
     var decoded: [[Float]] { lock.withLock { windows } }
     func free() {}
 
-    func transcribe(_ samples: [Float], languages: [Language]) async -> [WhisperContext.Segment] {
+    func transcribe(_ samples: [Float], languages: [Language]) async -> [WhisperContext.Segment]? {
         let first = lock.withLock {
             windows.append(samples)
             return windows.count == 1
@@ -21,7 +21,7 @@ private final class SlowDecoder: WhisperDecoding, @unchecked Sendable {
     }
 }
 
-@Test func whisperDrainsDuringLoadAndInference() async {
+@Test func whisperDrainsDuringLoadAndInference() async throws {
     let decoder = SlowDecoder()
     var options = WhisperTranscriber.Options()
     options.step = 0.25
@@ -43,7 +43,7 @@ private final class SlowDecoder: WhisperDecoding, @unchecked Sendable {
     }
     feed.finish()
     var times: [Double] = []
-    for await segment in results { times.append(segment.start) }
+    for try await segment in results { times.append(segment.start) }
     #expect(times == [3999.0 / 16000])
     let windows = decoder.decoded
     #expect(windows.count == 4)
@@ -66,4 +66,12 @@ private final class SlowDecoder: WhisperDecoding, @unchecked Sendable {
     #expect(dropped == 2)
     #expect(retained.map(\.start) == [6, 24])
     #expect(retained.last?.samples == [24, 25, 26, 27])
+}
+
+@Test func whisperLoadFailureReachesPipeline() async {
+    let engine = WhisperTranscriber(options: .init()) { nil }
+    let pipeline = MentionPipeline(matcher: NameMatcher(profile: NameProfile(displayName: "Ananya")))
+    await #expect(throws: SpeechFailure.whisperLoad) {
+        try await pipeline.run(transcriber: engine, audio: AsyncStream { _ in }) { _ in }
+    }
 }

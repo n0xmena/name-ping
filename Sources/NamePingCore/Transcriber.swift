@@ -1,8 +1,22 @@
 import Foundation
 
+public typealias TranscriptStream = AsyncThrowingStream<TranscriptSegment, Error>
+
+public enum SpeechFailure: LocalizedError, Equatable {
+    case ended, whisperLoad, whisperDecode
+
+    public var errorDescription: String? {
+        switch self {
+        case .ended: "Speech recognition stopped"
+        case .whisperLoad: "Whisper couldn’t load its model"
+        case .whisperDecode: "Whisper recognition failed"
+        }
+    }
+}
+
 /// Speech-to-text engine. Consumes 16 kHz mono audio, produces partial and final segments.
 public protocol Transcriber: AnyObject, Sendable {
-    func start(audio: AsyncStream<AudioChunk>) -> AsyncStream<TranscriptSegment>
+    func start(audio: AsyncStream<AudioChunk>) -> TranscriptStream
     func stop()
 }
 
@@ -23,8 +37,8 @@ public final class FakeTranscriber: Transcriber, @unchecked Sendable {
         lock.withLock { _chunksReceived }
     }
 
-    public func start(audio: AsyncStream<AudioChunk>) -> AsyncStream<TranscriptSegment> {
-        let (stream, continuation) = AsyncStream.makeStream(of: TranscriptSegment.self)
+    public func start(audio: AsyncStream<AudioChunk>) -> TranscriptStream {
+        let (stream, continuation) = TranscriptStream.makeStream()
         let script = self.script
         let task = Task { [self] in
             var remaining = script[...]

@@ -8,7 +8,7 @@ private actor Recorder {
 }
 
 @Suite struct PipelineTests {
-    @Test func fakeTranscriberToMatcherRecordsMentions() async {
+    @Test func fakeTranscriberToMatcherRecordsMentions() async throws {
         let script = [
             TranscriptSegment(text: "okay so", start: 0, end: 0.5, isFinal: false),
             TranscriptSegment(text: "okay so anu", start: 0, end: 1.0, isFinal: false),
@@ -31,7 +31,7 @@ private actor Recorder {
             clock: { calls.next() < 3 ? t0 : t0 + 60 }
         )
         let recorder = Recorder()
-        await pipeline.run(transcriber: transcriber, audio: audio) { await recorder.record($0) }
+        try await pipeline.run(transcriber: transcriber, audio: audio) { await recorder.record($0) }
 
         let events = await recorder.events
         #expect(events.map(\.matchedVariant) == ["Anu", "Ananya"])
@@ -48,7 +48,7 @@ private final class Counter: @unchecked Sendable {
     func next() -> Int { lock.withLock { defer { value += 1 }; return value } }
 }
 
-@Test func repeatedSessionResetsAudioRanges() async {
+@Test func repeatedSessionResetsAudioRanges() async throws {
     let calls = Counter()
     let origin = Date(timeIntervalSinceReferenceDate: 0)
     let pipeline = MentionPipeline(
@@ -60,7 +60,7 @@ private final class Counter: @unchecked Sendable {
         let script = [false, true].map {
             TranscriptSegment(text: "Ananya here", start: 0, end: 1, isFinal: $0)
         }
-        await pipeline.run(transcriber: FakeTranscriber(script: script), audio: AsyncStream { $0.finish() }) {
+        try await pipeline.run(transcriber: FakeTranscriber(script: script), audio: AsyncStream { $0.finish() }) {
             await recorder.record($0)
         }
     }

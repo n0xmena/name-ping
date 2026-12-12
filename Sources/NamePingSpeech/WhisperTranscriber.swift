@@ -33,8 +33,8 @@ public final class WhisperTranscriber: Transcriber, @unchecked Sendable {
         self.options = options
     }
 
-    public func start(audio: AsyncStream<AudioChunk>) -> AsyncStream<TranscriptSegment> {
-        let (stream, continuation) = AsyncStream.makeStream(of: TranscriptSegment.self)
+    public func start(audio: AsyncStream<AudioChunk>) -> TranscriptStream {
+        let (stream, continuation) = TranscriptStream.makeStream()
         let (load, languages, options) = (load, languages, options)
         let rate = AudioChunk.sampleRate
         let step = max(1, Int(min(options.step, 30) * rate))
@@ -45,14 +45,21 @@ public final class WhisperTranscriber: Transcriber, @unchecked Sendable {
                 windows.producer.cancel()
                 continuation.finish()
             }
-            guard let context = await load() else { return }
+            guard let context = await load() else {
+                continuation.finish(throwing: SpeechFailure.whisperLoad)
+                return
+            }
             defer { context.free() }
             for await window in windows.stream {
                 guard !Task.isCancelled else { break }
                 guard Self.rms(window.samples) >= options.silenceRMS else { continue }
                 let offset = Double(window.start) / rate
                 let finalBefore = Double(window.finalCount) / rate
-                for segment in await context.transcribe(window.samples, languages: languages) {
+                guard let segments = await context.transcribe(window.samples, languages: languages) else {
+                    continuation.finish(throwing: SpeechFailure.whisperDecode)
+                    return
+                }
+                for segment in segments {
                     let text = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !text.isEmpty else { continue }
                     continuation.yield(TranscriptSegment(
@@ -90,7 +97,7 @@ public final class WhisperTranscriber: Transcriber, @unchecked Sendable {
 }
 
 protocol WhisperDecoding: Sendable {
-    func transcribe(_ samples: [Float], languages: [Language]) async -> [WhisperContext.Segment]
+    func transcribe(_ samples: [Float], languages: [Language]) async -> [WhisperContext.Segment]?
     func free()
 }
 
@@ -144,7 +151,7 @@ final class WhisperContext: NSObject, WhisperDecoding, @unchecked Sendable {
         }
     }
 
-    func transcribe(_ samples: [Float], languages: [Language]) async -> [Segment] {
+    func transcribe(_ samples: [Float], languages: [Language]) async -> [Segment]? {
         await withCheckedContinuation { continuation in
             Self.queue.async {
                 continuation.resume(returning: self.transcribeNow(samples, languages: languages))
@@ -152,8 +159,8 @@ final class WhisperContext: NSObject, WhisperDecoding, @unchecked Sendable {
         }
     }
 
-    private func transcribeNow(_ samples: [Float], languages: [Language]) -> [Segment] {
-        guard let context else { return [] }
+    private func transcribeNow(_ samples: [Float], languages: [Language]) -> [Segment]? {
+        guard let context else { return nil }
         let language = languages.count == 1 ? languages[0] : detectLanguage(context, samples, among: languages)
         var params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY)
         params.n_threads = threads
@@ -172,7 +179,7 @@ final class WhisperContext: NSObject, WhisperDecoding, @unchecked Sendable {
             let status = samples.withUnsafeBufferPointer {
                 whisper_full(context, params, $0.baseAddress, Int32($0.count))
             }
-            guard status == 0 else { return [] }
+            guard status == 0 else { return nil }
             return (0..<whisper_full_n_segments(context)).map { i in
                 Segment(
                     text: String(cString: whisper_full_get_segment_text(context, i)),
