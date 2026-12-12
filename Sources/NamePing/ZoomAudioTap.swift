@@ -136,8 +136,9 @@ final class ZoomAudioTap: @unchecked Sendable {
         }
 
         var procID: AudioDeviceIOProcID?
-        try check(AudioDeviceCreateIOProcIDWithBlock(&procID, aggregate, queue) { [weak self] _, input, _, _, _ in
-            self?.process(input)
+        try check(AudioDeviceCreateIOProcIDWithBlock(&procID, aggregate, queue) { [weak self] _, input, time, _, _ in
+            let stamp = time.pointee
+            self?.process(input, position: stamp.mFlags.contains(.sampleTimeValid) ? stamp.mSampleTime : nil)
         }, "create IO proc")
         lock.withLock { ioProcID = procID }
         try check(AudioDeviceStart(aggregate, procID), "start device")
@@ -146,15 +147,15 @@ final class ZoomAudioTap: @unchecked Sendable {
 
     // MARK: IO (runs on `queue`)
 
-    private func process(_ bufferList: UnsafePointer<AudioBufferList>) {
+    private func process(_ bufferList: UnsafePointer<AudioBufferList>, position: Double?) {
         guard let (converter, continuation) = lock.withLock({ () -> (TapConverter, AsyncStream<AudioChunk>.Continuation)? in
             guard let c = self.converter, let k = self.continuation else { return nil }
             callbacks += 1
             return (c, k)
         }) else { return }
         do {
-            if let samples = try converter.convert(bufferList) {
-                continuation.yield(AudioChunk(samples: samples))
+            if let chunk = try converter.chunk(bufferList, position: position) {
+                continuation.yield(chunk)
             }
         } catch {
             continuation.finish()

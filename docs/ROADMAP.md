@@ -16,7 +16,7 @@ Flow: Astra fixes in its own T3 worktree -> fresh read-only Astra review -> CHAN
 - [x] 4. Follow Zoom audio helpers that appear or restart mid-meeting.
 - [x] 5. Handle USB/duplex audio interfaces (no silently dropped audio).
 - [x] 6. Recover when the output device changes or is unplugged mid-call.
-- [ ] 7. Whisper never loses audio while loading or thinking.
+- [x] 7. Whisper never loses audio while loading or thinking.
 - [ ] 8. A failed speech engine stops cleanly, shows the problem and recovers.
 - [ ] 9. Apple engine reports failed languages instead of going quiet.
 - [ ] 10. Keep the real-time audio path light (no locks or allocations).

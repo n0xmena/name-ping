@@ -15,65 +15,52 @@ public final class WhisperTranscriber: Transcriber, @unchecked Sendable {
         public init() {}
     }
 
-    private let modelURL: URL
+    private let load: @Sendable () async -> (any WhisperDecoding)?
     private let languages: [Language]
     private let options: Options
     private let lock = NSLock()
     private var task: Task<Void, Never>?
 
     public init(modelURL: URL, languages: [Language], options: Options = .init()) {
-        self.modelURL = modelURL
+        self.load = { await WhisperContext.load(modelURL) }
         self.languages = languages.isEmpty ? [.english] : languages
+        self.options = options
+    }
+
+    init(options: Options, load: @escaping @Sendable () async -> (any WhisperDecoding)?) {
+        self.load = load
+        self.languages = [.english]
         self.options = options
     }
 
     public func start(audio: AsyncStream<AudioChunk>) -> AsyncStream<TranscriptSegment> {
         let (stream, continuation) = AsyncStream.makeStream(of: TranscriptSegment.self)
-        let (modelURL, languages, options) = (modelURL, languages, options)
+        let (load, languages, options) = (load, languages, options)
+        let rate = AudioChunk.sampleRate
+        let step = max(1, Int(min(options.step, 30) * rate))
+        let overlap = max(0, Int(min(options.window, 30) * rate) - step)
+        let windows = WhisperWindows(audio: audio, step: step, overlap: overlap)
         let task = Task.detached(priority: .userInitiated) {
-            guard let context = await WhisperContext.load(modelURL) else {
+            defer {
+                windows.producer.cancel()
                 continuation.finish()
-                return
             }
-            let rate = AudioChunk.sampleRate
-            let stepSamples = Int(options.step * rate)
-            let overlapSamples = Int(max(0, options.window - options.step) * rate)
-            let maxSamples = Int(30 * rate) // whisper's context; drop older audio if we fall behind
-
-            var buffer: [Float] = []
-            var bufferStart: TimeInterval = 0
-            var newSamples = 0
-
-            func transcribeBuffer(isLast: Bool) async {
-                if buffer.count > maxSamples {
-                    let drop = buffer.count - maxSamples
-                    buffer.removeFirst(drop)
-                    bufferStart += Double(drop) / rate
+            guard let context = await load() else { return }
+            defer { context.free() }
+            for await window in windows.stream {
+                guard !Task.isCancelled else { break }
+                guard Self.rms(window.samples) >= options.silenceRMS else { continue }
+                let offset = Double(window.start) / rate
+                let finalBefore = Double(window.finalCount) / rate
+                for segment in await context.transcribe(window.samples, languages: languages) {
+                    let text = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !text.isEmpty else { continue }
+                    continuation.yield(TranscriptSegment(
+                        text: text, start: offset + segment.start, end: offset + segment.end,
+                        isFinal: window.last || segment.end <= finalBefore
+                    ))
                 }
-                let keepFrom = isLast ? buffer.count : max(0, buffer.count - overlapSamples)
-                let finalBefore = bufferStart + Double(keepFrom) / rate
-                if Self.rms(buffer) >= options.silenceRMS {
-                    let samples = buffer
-                    for s in await context.transcribe(samples, languages: languages) {
-                        let text = s.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !text.isEmpty else { continue }
-                        let start = bufferStart + s.start, end = bufferStart + s.end
-                        continuation.yield(TranscriptSegment(text: text, start: start, end: end, isFinal: isLast || end <= finalBefore))
-                    }
-                }
-                buffer.removeFirst(keepFrom)
-                bufferStart = finalBefore
-                newSamples = 0
             }
-
-            for await chunk in audio {
-                buffer += chunk.samples
-                newSamples += chunk.samples.count
-                if newSamples >= stepSamples { await transcribeBuffer(isLast: false) }
-            }
-            if !Task.isCancelled, newSamples > 0 { await transcribeBuffer(isLast: true) }
-            context.free() // before finishing, so nothing outlives the consumer
-            continuation.finish()
         }
         continuation.onTermination = { _ in task.cancel() }
         lock.withLock {
@@ -102,8 +89,13 @@ public final class WhisperTranscriber: Transcriber, @unchecked Sendable {
     }
 }
 
+protocol WhisperDecoding: Sendable {
+    func transcribe(_ samples: [Float], languages: [Language]) async -> [WhisperContext.Segment]
+    func free()
+}
+
 /// Owns a whisper_context. All calls run on one serial queue, off the Swift concurrency pool.
-final class WhisperContext: NSObject, @unchecked Sendable {
+final class WhisperContext: NSObject, WhisperDecoding, @unchecked Sendable {
     struct Segment {
         var text: String
         var start: TimeInterval

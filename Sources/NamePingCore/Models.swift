@@ -139,7 +139,11 @@ public struct AudioChunk: Sendable {
     public static let sampleRate: Double = 16_000
     public var samples: [Float]
 
-    public init(samples: [Float]) {
+    /// Capture position in the 16 kHz session timeline. Nil means contiguous synthetic input.
+    public var startSample: Int64?
+
+    public init(samples: [Float], startSample: Int64? = nil) {
+        self.startSample = startSample
         self.samples = samples
     }
 }

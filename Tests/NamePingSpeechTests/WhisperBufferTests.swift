@@ -1,0 +1,69 @@
+import Foundation
+import Testing
+import NamePingCore
+@testable import NamePingSpeech
+
+private final class SlowDecoder: WhisperDecoding, @unchecked Sendable {
+    private let lock = NSLock()
+    private var windows: [[Float]] = []
+    var decoded: [[Float]] { lock.withLock { windows } }
+    func free() {}
+
+    func transcribe(_ samples: [Float], languages: [Language]) async -> [WhisperContext.Segment] {
+        let first = lock.withLock {
+            windows.append(samples)
+            return windows.count == 1
+        }
+        if first { try? await Task.sleep(for: .milliseconds(500)) }
+        guard let i = samples.firstIndex(of: 3999), samples.contains(4001) else { return [] }
+        let time = Double(i) / AudioChunk.sampleRate
+        return [.init(text: "Ananya", start: time, end: time + 0.01)]
+    }
+}
+
+@Test func whisperDrainsDuringLoadAndInference() async {
+    let decoder = SlowDecoder()
+    var options = WhisperTranscriber.Options()
+    options.step = 0.25
+    options.window = 0.5
+    let engine = WhisperTranscriber(options: options) {
+        try? await Task.sleep(for: .milliseconds(500))
+        return decoder
+    }
+    let (audio, feed) = AsyncStream.makeStream(of: AudioChunk.self, bufferingPolicy: .bufferingNewest(64))
+    let results = engine.start(audio: audio)
+    let clock = ContinuousClock()
+    let start = clock.now
+    for i in 0..<375 {
+        try? await clock.sleep(until: start + .seconds(Double(i * 128) / 48_000))
+        let range = (i * 128 / 3)..<((i + 1) * 128 / 3)
+        if case .dropped = feed.yield(AudioChunk(samples: range.map(Float.init), startSample: Int64(range.lowerBound))) {
+            Issue.record("Live audio evicted")
+        }
+    }
+    feed.finish()
+    var times: [Double] = []
+    for await segment in results { times.append(segment.start) }
+    #expect(times == [3999.0 / 16000])
+    let windows = decoder.decoded
+    #expect(windows.count == 4)
+    for (i, window) in windows.enumerated() {
+        let range = max(0, i - 1) * 4000..<(i + 1) * 4000
+        #expect(window == range.map(Float.init))
+    }
+}
+
+@Test func whisperOverflowAndCaptureGapsKeepAbsoluteTime() async {
+    let (audio, feed) = AsyncStream.makeStream(of: AudioChunk.self)
+    let queue = WhisperWindows(audio: audio, step: 4, overlap: 2, capacity: 8)
+    for i in [0, 4, 8, 24] {
+        feed.yield(AudioChunk(samples: (i..<(i + 4)).map(Float.init), startSample: Int64(i)))
+    }
+    feed.finish()
+    let dropped = await queue.producer.value
+    var retained: [WhisperWindows.Window] = []
+    for await window in queue.stream { retained.append(window) }
+    #expect(dropped == 2)
+    #expect(retained.map(\.start) == [6, 24])
+    #expect(retained.last?.samples == [24, 25, 26, 27])
+}

@@ -20,6 +20,23 @@ final class TapConverter {
         self.physicalBuffers = physicalBuffers
     }
 
+    private var expectedInput: Double?
+    private var nextOutput: Int64 = 0
+
+    func chunk(_ list: UnsafePointer<AudioBufferList>, position: Double?) throws -> AudioChunk? {
+        let start = position ?? expectedInput ?? 0
+        if let expectedInput, start != expectedInput {
+            converter.reset()
+            // A discontinuity must break overlap even when the hardware clock jumps backwards.
+            let missing = (start - expectedInput) * AudioChunk.sampleRate / inputFormat.sampleRate
+            nextOutput += max(1, Int64(missing.rounded()))
+        }
+        expectedInput = start + Double(list.pointee.mBuffers.mDataByteSize) / Double(MemoryLayout<Float>.size)
+        guard let samples = try convert(list) else { return nil }
+        defer { nextOutput += Int64(samples.count) }
+        return AudioChunk(samples: samples, startSample: nextOutput)
+    }
+
     func convert(_ list: UnsafePointer<AudioBufferList>) throws -> [Float]? {
         let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: list))
         guard buffers.count == physicalBuffers + 1, buffers[physicalBuffers].mNumberChannels == 1
