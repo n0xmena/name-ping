@@ -13,4 +13,7 @@ if [[ "$(xcode-select -p 2>/dev/null)" == "$CLT" && -d "$CLT/Library/Developer/F
           -Xlinker -rpath -Xlinker "$fw"
           -Xlinker -rpath -Xlinker "$CLT/Library/Developer/usr/lib")
 fi
+if [[ "${1:-}" == --build-tests ]]; then
+    exec swift build ${args[@]+"${args[@]}"} "$@"
+fi
 exec swift test ${args[@]+"${args[@]}"} "$@"

@@ -4,7 +4,7 @@ import NamePingCore
 import NamePingSpeech
 import Testing
 
-/// Offline end-to-end: `say` → 16 kHz mono Float32 → Transcriber → NameMatcher → MentionEvent.
+/// Offline end-to-end: AVSpeechSynthesizer → 16 kHz mono Float32 → Transcriber → NameMatcher → MentionEvent.
 /// Opt-in (downloads the 488 MB Whisper model on first run): `NAMEPING_E2E=1 scripts/test.sh --filter EndToEnd`
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["NAMEPING_E2E"] == "1"))
 struct EndToEndTests {
@@ -30,7 +30,7 @@ struct EndToEndTests {
 
     @Test func voicesAvailable() {
         for language in Language.allCases {
-            print("[e2e] TTS voice for \(language.displayName): \(Voices.voice(for: language) ?? "NONE (skipped)")")
+            print("[e2e] TTS voice for \(language.displayName): \(Voices.voice(for: language)?.language ?? "NONE (skipped)")")
         }
         #expect(Voices.voice(for: .english) != nil)
     }
@@ -85,16 +85,25 @@ struct EndToEndTests {
     // MARK: Helpers
 
     private func check(_ clip: Clip, transcriber: any Transcriber, label: String) async throws {
-        let samples = try Voices.synthesize(clip.text, language: clip.language)
+        let samples = try await Voices.synthesize(clip.text, language: clip.language)
         let events = Events()
         let pipeline = MentionPipeline(matcher: NameMatcher(profile: Self.profile))
+        let start = ProcessInfo.processInfo.systemUptime
         try await pipeline.run(transcriber: transcriber, audio: Self.stream(samples)) { await events.add($0) }
 
+        let elapsed = ProcessInfo.processInfo.systemUptime - start
+        let duration = Double(samples.count) / AudioChunk.sampleRate + 1.5
+        #if arch(x86_64)
+        let cpu = "x86_64"
+        #else
+        let cpu = "arm64"
+        #endif
+        print("[e2e] \(cpu) \(label) \(clip.testDescription) RTF including load and padding \(String(format: "%.3f", elapsed / duration))")
         let mentions = await events.all
         if clip.mentionsName {
             #expect(mentions.count == 1, "\(label)")
         } else {
-            #expect(mentions.isEmpty, "\(label)")
+            #expect(mentions.count == 0, "\(label)")
         }
     }
 
@@ -117,52 +126,41 @@ private actor Events {
 }
 
 enum Voices {
-    private static let preferred: [Language: [String]] = [
-        .english: ["Samantha", "Alex", "Daniel", "Karen", "Eddy (English (US))"],
-        .hindi: ["Lekha"],
-        .bengali: ["Piya"],
-    ]
-
-    /// Installed `say` voices as (name, locale).
-    private static let installed: [(name: String, locale: String)] = {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/say")
-        process.arguments = ["-v", "?"]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        guard (try? process.run()) != nil else { return [] }
-        let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        process.waitUntilExit()
-        return output.split(separator: "\n").compactMap { line in
-            guard let match = line.firstMatch(of: /^(.+?)\s{2,}([a-z]{2,3}_[A-Z]{2})\s/) else { return nil }
-            return (String(match.1), String(match.2))
-        }
-    }()
-
-    static func voice(for language: Language) -> String? {
-        let names = installed.filter { $0.locale.hasPrefix(language.code + "_") }.map(\.name)
-        return preferred[language]?.first(where: names.contains) ?? (language == .english ? nil : names.first)
+    private static let installed = AVSpeechSynthesisVoice.speechVoices()
+    static func voice(for language: Language) -> AVSpeechSynthesisVoice? {
+        let voices = installed.filter { $0.language.hasPrefix(language.code + "-") }
+        let preferred: [Language: String] = [.english: "en-US", .hindi: "hi-IN", .bengali: "bn-IN"]
+        return voices.first { $0.language == preferred[language] && $0.quality == .default } ?? voices.first
     }
 
-    /// Speaks `text` to a temporary 16 kHz mono Float32 WAV, reads it back, deletes it.
-    static func synthesize(_ text: String, language: Language) throws -> [Float] {
-        let voiceName = try #require(Self.voice(for: language))
-        let url = FileManager.default.temporaryDirectory.appending(path: "nameping-e2e-\(UUID().uuidString).wav")
-        defer { try? FileManager.default.removeItem(at: url) }
-
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/say")
-        process.arguments = ["-v", voiceName, "--file-format=WAVE", "--data-format=LEF32@16000", "-o", url.path, text]
-        try process.run()
-        process.waitUntilExit()
-        try #require(process.terminationStatus == 0)
-
-        let file = try AVAudioFile(forReading: url)
-        let format = file.processingFormat
-        try #require(format.sampleRate == AudioChunk.sampleRate && format.channelCount == 1)
-        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(file.length)))
-        try file.read(into: buffer)
-        let channel = try #require(buffer.floatChannelData?[0])
-        return Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
+    /// Copy synthesized PCM in the callback while its buffer is valid. No audio files.
+    static func synthesize(_ text: String, language: Language) async throws -> [Float] {
+        let speech = AVSpeechSynthesizer()
+        let utterance = AVSpeechUtterance(string: text)
+        let selected = try #require(voice(for: language))
+        utterance.voice = selected
+        let (blocks, output) = AsyncStream.makeStream(of: ([Float], Double).self)
+        speech.write(utterance) { buffer in
+            guard let pcm = buffer as? AVAudioPCMBuffer, pcm.frameLength > 0 else {
+                output.finish()
+                return
+            }
+            let count = Int(pcm.frameLength)
+            if let data = pcm.floatChannelData?[0] {
+                output.yield((Array(UnsafeBufferPointer(start: data, count: count)), pcm.format.sampleRate))
+            } else if let data = pcm.int16ChannelData?[0] {
+                output.yield(((0..<count).map { Float(data[$0]) / 32768 }, pcm.format.sampleRate))
+            }
+        }
+        defer { withExtendedLifetime(speech) {} }
+        var samples: [Float] = []
+        var rate = 0.0
+        for await (block, sampleRate) in blocks {
+            samples += block
+            rate = sampleRate
+        }
+        try #require(rate > 0 && !samples.isEmpty)
+        let scale = rate / AudioChunk.sampleRate
+        return (0..<Int(Double(samples.count) / scale)).map { samples[Int(Double($0) * scale)] }
     }
 }

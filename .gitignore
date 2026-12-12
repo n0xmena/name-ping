@@ -13,7 +13,7 @@ DerivedData/
 ggml-*
 models/
 
-# Audio (never stored; e2e test clips are synthesized at test time into a temp dir and deleted)
+# Audio (never stored; test clips are synthesized in memory)
 *.wav
 *.caf
 *.m4a

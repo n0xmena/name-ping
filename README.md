@@ -124,7 +124,8 @@ open /Applications/NamePing.app
   - With `SIGN_IDENTITY="Developer ID Application: …"` set, it signs the app (hardened runtime) and the DMG.
   - Adding `NOTARY_PROFILE=<keychain profile from xcrun notarytool store-credentials>` also notarizes and staples it.
   - Credentials stay in your keychain, never in the repo.
-- Optional end-to-end speech check (synthesizes test clips with `say`, offline after the model download): `NAMEPING_E2E=1 scripts/test.sh --filter EndToEnd`
+- Optional end-to-end speech check (synthesizes test clips in memory, offline after the model download): `NAMEPING_E2E=1 scripts/test.sh --filter EndToEnd`
+- Run the Whisper speech checks on Intel or under Rosetta with `bash scripts/test-whisper-x86_64.sh`. The reported real-time factor includes model loading and the silence added to each clip.
 
 ## Settings and permissions
 

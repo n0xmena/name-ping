@@ -1,23 +1,21 @@
 @preconcurrency import AVFoundation
 import NamePingCore
 
-/// The configured tap follows any explicitly included physical streams.
+/// NPCapture has already validated the single mono buffer.
 final class TapConverter {
     private let inputFormat: AVAudioFormat
     private let outputFormat = AVAudioFormat(
         commonFormat: .pcmFormatFloat32, sampleRate: AudioChunk.sampleRate, channels: 1, interleaved: false
     )!
     private let converter: AVAudioConverter
-    private let physicalBuffers: Int
 
-    init(format: AVAudioFormat, physicalBuffers: Int = 0) throws {
+    init(format: AVAudioFormat) throws {
         guard format.channelCount == 1, format.commonFormat == .pcmFormatFloat32,
               format.sampleRate > 0, let converter = AVAudioConverter(from: format, to: outputFormat)
         else { throw ZoomAudioTap.TapError.unsupportedFormat }
         converter.primeMethod = .none
         self.converter = converter
         inputFormat = format
-        self.physicalBuffers = physicalBuffers
     }
 
     private var expectedInput: Double?
@@ -32,22 +30,12 @@ final class TapConverter {
             nextOutput += max(1, Int64(missing.rounded()))
         }
         expectedInput = start + Double(list.pointee.mBuffers.mDataByteSize) / Double(MemoryLayout<Float>.size)
-        guard let samples = try convert(list) else { return nil }
+        guard list.pointee.mBuffers.mDataByteSize > 0 else { return nil }
+        guard let input = AVAudioPCMBuffer(pcmFormat: inputFormat, bufferListNoCopy: list, deallocator: nil)
+        else { throw ZoomAudioTap.TapError.unsupportedFormat }
+        guard let samples = try convert(input) else { return nil }
         defer { nextOutput += Int64(samples.count) }
         return AudioChunk(samples: samples, startSample: nextOutput)
-    }
-
-    func convert(_ list: UnsafePointer<AudioBufferList>) throws -> [Float]? {
-        let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: list))
-        guard buffers.count == physicalBuffers + 1, buffers[physicalBuffers].mNumberChannels == 1
-        else { throw ZoomAudioTap.TapError.unsupportedFormat }
-        var mono = AudioBufferList(mNumberBuffers: 1, mBuffers: buffers[physicalBuffers])
-        guard mono.mBuffers.mDataByteSize > 0 else { return nil }
-        return try withUnsafePointer(to: &mono) { pointer in
-            guard let input = AVAudioPCMBuffer(pcmFormat: inputFormat, bufferListNoCopy: pointer, deallocator: nil)
-            else { throw ZoomAudioTap.TapError.unsupportedFormat }
-            return try convert(input)
-        }
     }
 
     private func convert(_ input: AVAudioPCMBuffer) throws -> [Float]? {

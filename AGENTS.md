@@ -13,7 +13,7 @@ macOS menu-bar app that alerts you when someone says your name in a Zoom meeting
 ## Commands
 - Build: `swift build`
 - Test: `scripts/test.sh` (= `swift test`, plus the Swift Testing framework paths SwiftPM misses when only the Command Line Tools are installed; plain `swift test` then fails with "no such module Testing")
-- End-to-end speech check (offline after the one-time model download; synthesizes clips with `say`): `NAMEPING_E2E=1 scripts/test.sh --filter EndToEnd`
+- End-to-end speech check (offline after the one-time model download; synthesizes clips in memory): `NAMEPING_E2E=1 scripts/test.sh --filter EndToEnd`
 - App bundle (needed for notifications + audio-capture permission; embeds whisper.framework): `scripts/bundle.sh` → `build/NamePing.app`, then `open build/NamePing.app`
 - DMG (drag-to-install, hdiutil only; version = `CFBundleShortVersionString` in `Support/Info.plist`): `scripts/make-dmg.sh` → `dist/NamePing-<version>.dmg`. Optional `SIGN_IDENTITY` (Developer ID, hardened runtime + `Support/NamePing.entitlements`) and `NOTARY_PROFILE` (notarytool keychain profile); without them it stays ad-hoc signed. Never commit credentials.
 - UI screenshots (onboarding 1-4 + open menu, fresh throwaway defaults domain, never registers a login item): `scripts/verify-ui.sh` → `Design/verify/*.png`

@@ -1,44 +1,48 @@
 import AVFoundation
 import Testing
+import NamePingAudio
 @testable import NamePing
 
 private func tone(_ hz: Double, rate: Double) -> [Float] {
     (0..<Int(rate / 10)).map { sin(Float(2 * Double.pi * hz * Double($0) / rate)) }
 }
 
-private func converted(rate: Double, duplex: Bool) throws -> [Float] {
+private func converted(rate: Double) throws -> [Float] {
     let format = try #require(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1))
-    let converter = try TapConverter(format: format, physicalBuffers: duplex ? 1 : 0)
-    let list = AudioBufferList.allocate(maximumBuffers: 2)
-    defer { free(list.unsafeMutablePointer) }
-    var hardware = tone(300, rate: rate)
+    let converter = try TapConverter(format: format)
     var tap = tone(1000, rate: rate)
-    return try hardware.withUnsafeMutableBytes { mic in
-        try tap.withUnsafeMutableBytes { speech in
-            list.unsafeMutablePointer.pointee.mNumberBuffers = duplex ? 2 : 1
-            if duplex { list[0] = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(mic.count), mData: mic.baseAddress) }
-            list[duplex ? 1 : 0] = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(speech.count), mData: speech.baseAddress)
-            return try #require(try converter.convert(list.unsafePointer))
-        }
+    return try tap.withUnsafeMutableBytes { speech in
+        var list = AudioBufferList(mNumberBuffers: 1, mBuffers: AudioBuffer(
+            mNumberChannels: 1, mDataByteSize: UInt32(speech.count), mData: speech.baseAddress))
+        return try #require(try converter.chunk(&list, position: 0)).samples
     }
 }
 
 @Test func convertsOnlyConfiguredTapTone() throws {
-    let duplex = try converted(rate: 48_000, duplex: true)
-    let mono = try converted(rate: 48_000, duplex: false)
-    #expect(duplex == mono)
+    let mono = try converted(rate: 48_000)
     #expect(abs(mono.count - 1600) < 64)
     let crossings = zip(mono, mono.dropFirst()).filter { $0 <= 0 && $1 > 0 }.count
     #expect((95...102).contains(crossings))
 }
 
 @Test func tapOnlyRejectsUnexpectedInput() throws {
-    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
-    let converter = try TapConverter(format: format)
+    let ring = try #require(NPRingCreate())
+    defer { NPRingDestroy(ring) }
     let list = AudioBufferList.allocate(maximumBuffers: 2)
     defer { free(list.unsafeMutablePointer) }
     list.unsafeMutablePointer.pointee.mNumberBuffers = 2
-    #expect(throws: ZoomAudioTap.TapError.self) { try converter.convert(list.unsafePointer) }
+    var stamp = AudioTimeStamp()
+    var output = AudioBufferList()
+    var samples = tone(1000, rate: 48_000)
+    samples.withUnsafeMutableBytes { data in
+        for i in 0..<2 {
+            list[i] = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(data.count), mData: data.baseAddress)
+        }
+        withUnsafePointer(to: &stamp) { time in
+            _ = NPCapture(0, time, list.unsafePointer, time, &output, time, UnsafeMutableRawPointer(ring))
+        }
+    }
+    #expect(NPRingInvalid(ring) && NPRingWritten(ring) == 0)
 }
 
 @Test func routeAndCallbackWatchdog() throws {
@@ -58,7 +62,7 @@ private func converted(rate: Double, duplex: Bool) throws -> [Float] {
     health = CaptureHealth(route: replacement, now: 14)
     #expect(health.needsRestart(route: replacement, callbacks: 1, now: 15) == false)
     for rate in [48_000.0, 44_100.0] {
-        let samples = try converted(rate: rate, duplex: false)
+        let samples = try converted(rate: rate)
         #expect(abs(samples.count - 1600) < 64)
     }
 }
