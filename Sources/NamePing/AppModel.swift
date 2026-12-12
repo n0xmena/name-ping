@@ -346,7 +346,7 @@ final class AppModel {
             let id = recovery.begin()
             let failure: SpeechFailure
             do {
-                try await pipeline.run(transcriber: transcriber, audio: monitorActivity(audio, tap: tap)) { event in
+                try await pipeline.run(transcriber: transcriber, audio: audio) { event in
                     await self.record(event, run: id)
                 }
                 failure = .ended
@@ -373,28 +373,6 @@ final class AppModel {
             if !Task.isCancelled { captureError = "Speech engine: \(error.localizedDescription)" }
             return nil
         }
-    }
-
-    /// Passes audio through and tracks whether Zoom is actually making sound.
-    private func monitorActivity(_ audio: AsyncStream<AudioChunk>, tap: ZoomAudioTap) -> AsyncStream<AudioChunk> {
-        let (output, continuation) = AsyncStream.makeStream(of: AudioChunk.self, bufferingPolicy: .bufferingNewest(64))
-        let task = Task.detached { [self] in
-            var lastUpdate = -TimeInterval.infinity
-            for await chunk in audio {
-                continuation.yield(chunk)
-                let now = ProcessInfo.processInfo.systemUptime
-                guard now - lastUpdate >= 0.5, WhisperTranscriber.rms(chunk.samples) > 0.003 else { continue }
-                lastUpdate = now
-                await MainActor.run {
-                    guard self.tap === tap else { return }
-                    tap.heardSound()
-                    self.zoomAudioActive = true
-                }
-            }
-            continuation.finish()
-        }
-        continuation.onTermination = { _ in task.cancel() }
-        return output
     }
 
     private func scheduleRetry() {

@@ -1,10 +1,11 @@
 @preconcurrency import AVFoundation
 import CoreAudio
 import NamePingCore
+import NamePingAudio
 
 /// Captures only Zoom's audio output with a Core Audio process tap (macOS 14.2+) and delivers it
 /// as 16 kHz mono Float32 chunks. Audio stays in memory; nothing is written to disk.
-final class ZoomAudioTap: @unchecked Sendable {
+final class ZoomAudioTap {
     enum TapError: LocalizedError {
         case noZoomAudioProcess
         case coreAudio(String, OSStatus)
@@ -19,21 +20,17 @@ final class ZoomAudioTap: @unchecked Sendable {
         }
     }
 
-    private let lock = NSLock()
-    private let queue = DispatchQueue(label: "dev.nameping.audiotap", qos: .userInitiated)
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
     private var ioProcID: AudioDeviceIOProcID?
-    private var continuation: AsyncStream<AudioChunk>.Continuation?
-    private var converter: TapConverter?
-    private var callbacks = 0
+    private var worker: CaptureWorker?
     private var health: CaptureHealth?
-
-    func heardSound() { health?.heardSound(at: ProcessInfo.processInfo.systemUptime) }
 
     func checkHealth() -> (restart: Bool, active: Bool) {
         let now = ProcessInfo.processInfo.systemUptime
-        let count = lock.withLock { callbacks }
+        guard let worker else { return (true, false) }
+        let count = Int(NPRingWritten(worker.ring))
+        health?.heardSound(at: worker.lastSoundTime)
         let restart = health?.needsRestart(route: try? currentRoute(), callbacks: count, now: now) ?? true
         return (restart, health?.active(at: now) ?? false)
     }
@@ -67,29 +64,21 @@ final class ZoomAudioTap: @unchecked Sendable {
     }
 
     func stop() {
-        // Take ownership under the lock, but tear down outside it: AudioDeviceStop waits for an
-        // in-flight IO callback, and that callback takes the same lock.
-        let (tap, aggregate, procID, continuation) = lock.withLock {
-            defer {
-                tapID = AudioObjectID(kAudioObjectUnknown)
-                aggregateID = AudioObjectID(kAudioObjectUnknown)
-                ioProcID = nil
-                self.continuation = nil
-                converter = nil
-            }
-            return (tapID, aggregateID, ioProcID, self.continuation)
+        if let ioProcID {
+            AudioDeviceStop(aggregateID, ioProcID)
+            AudioDeviceDestroyIOProcID(aggregateID, ioProcID)
+            self.ioProcID = nil
         }
-        if aggregate != kAudioObjectUnknown {
-            if let procID {
-                AudioDeviceStop(aggregate, procID)
-                AudioDeviceDestroyIOProcID(aggregate, procID)
-            }
-            AudioHardwareDestroyAggregateDevice(aggregate)
+        if aggregateID != kAudioObjectUnknown {
+            AudioHardwareDestroyAggregateDevice(aggregateID)
+            aggregateID = AudioObjectID(kAudioObjectUnknown)
         }
-        if tap != kAudioObjectUnknown {
-            AudioHardwareDestroyProcessTap(tap)
+        worker?.stop()
+        worker = nil
+        if tapID != kAudioObjectUnknown {
+            AudioHardwareDestroyProcessTap(tapID)
+            tapID = AudioObjectID(kAudioObjectUnknown)
         }
-        continuation?.finish()
     }
 
     deinit { stop() }
@@ -107,7 +96,7 @@ final class ZoomAudioTap: @unchecked Sendable {
 
         var tap = AudioObjectID(kAudioObjectUnknown)
         try check(AudioHardwareCreateProcessTap(description, &tap), "create tap")
-        lock.withLock { tapID = tap }
+        tapID = tap
 
         // A tap-only aggregate has no physical input streams, even on a duplex route.
         let aggregateDescription: [String: Any] = [
@@ -123,43 +112,21 @@ final class ZoomAudioTap: @unchecked Sendable {
         ]
         var aggregate = AudioObjectID(kAudioObjectUnknown)
         try check(AudioHardwareCreateAggregateDevice(aggregateDescription as CFDictionary, &aggregate), "create aggregate device")
-        lock.withLock { aggregateID = aggregate }
+        aggregateID = aggregate
 
         let route = try currentRoute()
         health = CaptureHealth(route: route, now: ProcessInfo.processInfo.systemUptime)
         let converter = try TapConverter(format: route.format)
 
-        let (stream, continuation) = AsyncStream.makeStream(of: AudioChunk.self, bufferingPolicy: .bufferingNewest(64))
-        lock.withLock {
-            self.converter = converter
-            self.continuation = continuation
-        }
-
+        let (stream, continuation) = AsyncStream.makeStream(of: AudioChunk.self, bufferingPolicy: .bufferingNewest(256))
+        let worker = try CaptureWorker(converter: converter, output: continuation)
+        self.worker = worker
         var procID: AudioDeviceIOProcID?
-        try check(AudioDeviceCreateIOProcIDWithBlock(&procID, aggregate, queue) { [weak self] _, input, time, _, _ in
-            let stamp = time.pointee
-            self?.process(input, position: stamp.mFlags.contains(.sampleTimeValid) ? stamp.mSampleTime : nil)
-        }, "create IO proc")
-        lock.withLock { ioProcID = procID }
+        try check(NPRingRegister(aggregate, worker.ring, &procID),
+                  "create IO proc")
+        ioProcID = procID
         try check(AudioDeviceStart(aggregate, procID), "start device")
         return stream
-    }
-
-    // MARK: IO (runs on `queue`)
-
-    private func process(_ bufferList: UnsafePointer<AudioBufferList>, position: Double?) {
-        guard let (converter, continuation) = lock.withLock({ () -> (TapConverter, AsyncStream<AudioChunk>.Continuation)? in
-            guard let c = self.converter, let k = self.continuation else { return nil }
-            callbacks += 1
-            return (c, k)
-        }) else { return }
-        do {
-            if let chunk = try converter.chunk(bufferList, position: position) {
-                continuation.yield(chunk)
-            }
-        } catch {
-            continuation.finish()
-        }
     }
 
     // MARK: Core Audio helpers
