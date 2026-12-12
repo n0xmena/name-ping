@@ -8,14 +8,19 @@ import Speech
 @available(macOS 26, *)
 public final class AppleTranscriber: Transcriber, @unchecked Sendable {
     private let locales: [Locale]
-    private let hints: [String]
+    private let makeLane: @Sendable (Locale) async -> AppleLane?
     private let lock = NSLock()
     private var task: Task<Void, Never>?
 
     /// `hints`: words to bias recognition toward (the user's name and variants).
     public init(locales: [Locale], hints: [String] = []) {
         self.locales = locales
-        self.hints = hints
+        self.makeLane = { await AppleLane.live(locale: $0, hints: hints) }
+    }
+
+    init(locales: [Locale], makeLane: @escaping @Sendable (Locale) async -> AppleLane?) {
+        self.locales = locales
+        self.makeLane = makeLane
     }
 
     /// The SpeechTranscriber locale for `language`, or nil if this Mac doesn't support it.
@@ -36,55 +41,25 @@ public final class AppleTranscriber: Transcriber, @unchecked Sendable {
 
     public func start(audio: AsyncStream<AudioChunk>) -> TranscriptStream {
         let (stream, continuation) = TranscriptStream.makeStream()
-        let (locales, hints) = (locales, hints)
+        let (locales, makeLane) = (locales, makeLane)
         let task = Task {
-            var lanes: [(analyzer: SpeechAnalyzer, input: AsyncStream<AnalyzerInput>.Continuation, converter: ChunkConverter)] = []
-            var resultTasks: [Task<Void, Never>] = []
-            for locale in locales {
-                let module = SpeechTranscriber(
-                    locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: []
-                )
-                guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]),
-                      let converter = ChunkConverter(to: format)
-                else { continue }
-                let analyzer = SpeechAnalyzer(modules: [module])
-                if !hints.isEmpty {
-                    let context = AnalysisContext()
-                    context.contextualStrings[.general] = hints
-                    try? await analyzer.setContext(context)
+            var lanes: [(String, AppleLane)] = []
+            do {
+                guard !locales.isEmpty else { throw SpeechFailure.ended }
+                for locale in locales {
+                    try Task.checkCancellation()
+                    guard let lane = await makeLane(locale) else { throw SpeechFailure.appleLocale(locale.identifier) }
+                    lanes.append((locale.identifier, lane))
+                    do { try await lane.start() }
+                    catch { throw SpeechFailure.appleLocale(locale.identifier) }
                 }
-                let (inputs, input) = AsyncStream.makeStream(of: AnalyzerInput.self)
-                do { try await analyzer.start(inputSequence: inputs) } catch { continue }
-                resultTasks.append(Task {
-                    do {
-                        for try await result in module.results {
-                            continuation.yield(TranscriptSegment(
-                                text: String(result.text.characters),
-                                start: result.range.start.seconds,
-                                end: result.range.end.seconds,
-                                isFinal: result.isFinal
-                            ))
-                        }
-                    } catch {}
-                })
-                lanes.append((analyzer, input, converter))
+            } catch {
+                for (_, lane) in lanes { try? await lane.finish(true) }
+                continuation.finish(throwing: error)
+                return
             }
-
-            for await chunk in audio {
-                for lane in lanes {
-                    if let buffer = lane.converter.convert(chunk) { lane.input.yield(AnalyzerInput(buffer: buffer)) }
-                }
-            }
-            for lane in lanes {
-                lane.input.finish()
-                if Task.isCancelled {
-                    await lane.analyzer.cancelAndFinishNow()
-                } else {
-                    try? await lane.analyzer.finalizeAndFinishThroughEndOfInput()
-                }
-            }
-            for resultTask in resultTasks { await resultTask.value }
-            continuation.finish()
+            let failure = await Self.recognize(lanes: lanes, audio: audio, output: continuation)
+            continuation.finish(throwing: failure)
         }
         continuation.onTermination = { _ in task.cancel() }
         lock.withLock {
@@ -94,11 +69,99 @@ public final class AppleTranscriber: Transcriber, @unchecked Sendable {
         return stream
     }
 
+    private enum Completion: Sendable {
+        case inputEnded, resultsEnded(String), failed(String)
+    }
+
+    private static func recognize(lanes: [(String, AppleLane)], audio: AsyncStream<AudioChunk>,
+                                  output: TranscriptStream.Continuation) async -> SpeechFailure? {
+        await withTaskGroup(of: Completion.self) { group in
+            for (id, lane) in lanes {
+                group.addTask {
+                    do { try await lane.results(output); return .resultsEnded(id) }
+                    catch { return .failed(id) }
+                }
+            }
+            group.addTask {
+                for await chunk in audio {
+                    guard !Task.isCancelled else { break }
+                    for (id, lane) in lanes {
+                        do { try lane.send(chunk) }
+                        catch { return .failed(id) }
+                    }
+                }
+                return .inputEnded
+            }
+
+            var draining = false
+            var failure: SpeechFailure?
+            while let event = await group.next() {
+                if Task.isCancelled { break }
+                switch event {
+                case .inputEnded:
+                    draining = true
+                    for (id, lane) in lanes {
+                        do { try await lane.finish(false) }
+                        catch { failure = .appleLocale(id) }
+                    }
+                case .resultsEnded where draining: continue
+                case .resultsEnded(let id), .failed(let id): failure = .appleLocale(id)
+                }
+                if failure != nil { break }
+            }
+            group.cancelAll()
+            if !draining {
+                for (_, lane) in lanes { try? await lane.finish(true) }
+            }
+            return failure
+        }
+    }
+
     public func stop() {
         lock.withLock {
             task?.cancel()
             task = nil
         }
+    }
+}
+
+struct AppleLane: Sendable {
+    var start: @Sendable () async throws -> Void
+    var send: @Sendable (AudioChunk) throws -> Void
+    var results: @Sendable (TranscriptStream.Continuation) async throws -> Void
+    var finish: @Sendable (_ cancel: Bool) async throws -> Void
+
+    @available(macOS 26, *)
+    static func live(locale: Locale, hints: [String]) async -> Self? {
+        let module = SpeechTranscriber(
+            locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: []
+        )
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]),
+              let converter = ChunkConverter(to: format) else { return nil }
+        let analyzer = SpeechAnalyzer(modules: [module])
+        if !hints.isEmpty {
+            let context = AnalysisContext()
+            context.contextualStrings[.general] = hints
+            try? await analyzer.setContext(context)
+        }
+        let (inputs, input) = AsyncStream.makeStream(of: AnalyzerInput.self)
+        return Self(start: {
+            try await analyzer.start(inputSequence: inputs)
+        }, send: { chunk in
+            if let buffer = converter.convert(chunk),
+               case .terminated = input.yield(AnalyzerInput(buffer: buffer)) {
+                throw SpeechFailure.appleLocale(locale.identifier)
+            }
+        }, results: { output in
+            for try await result in module.results {
+                output.yield(TranscriptSegment(text: String(result.text.characters),
+                    start: result.range.start.seconds, end: result.range.end.seconds, isFinal: result.isFinal))
+            }
+        }, finish: { cancel in
+            input.finish()
+            if cancel { await analyzer.cancelAndFinishNow() }
+            else { try await analyzer.finalizeAndFinishThroughEndOfInput() }
+        })
     }
 }
 

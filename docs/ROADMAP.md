@@ -18,7 +18,7 @@ Flow: Astra fixes in its own T3 worktree -> fresh read-only Astra review -> CHAN
 - [x] 6. Recover when the output device changes or is unplugged mid-call.
 - [x] 7. Whisper never loses audio while loading or thinking.
 - [x] 8. A failed speech engine stops cleanly, shows the problem and recovers.
-- [ ] 9. Apple engine reports failed languages instead of going quiet.
+- [x] 9. Apple engine reports failed languages instead of going quiet.
 - [ ] 10. Keep the real-time audio path light (no locks or allocations).
 
 ### Medium
