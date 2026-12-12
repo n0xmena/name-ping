@@ -9,7 +9,7 @@ import os
     let id = UUID()
     for mode in [QuietMode.off, .armed] {
         let tap = ZoomAudioTap.description(processes: [42], uuid: id, mode: mode)
-        #expect(tap.muteBehavior == (mode == .armed ? .muted : .unmuted))
+        #expect(tap.muteBehavior == (mode == .armed ? .mutedWhenTapped : .unmuted))
         #expect(tap.uuid == id && tap.processes == [42])
         #expect(tap.isPrivate && tap.isMono && !tap.isExclusive)
     }

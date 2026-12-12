@@ -100,7 +100,7 @@ final class ZoomAudioTap {
         description.uuid = uuid
         description.name = "NamePing Zoom tap"
         description.isPrivate = true
-        description.muteBehavior = mode.zoomMuted ? .muted : .unmuted
+        description.muteBehavior = mode.zoomMuted ? .mutedWhenTapped : .unmuted
         return description
     }
 
