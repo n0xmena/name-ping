@@ -12,9 +12,10 @@ struct WhisperWindows: Sendable {
     }
 
     let stream: AsyncStream<Window>
-    let producer: Task<Int, Never>
+    let producer: Task<Void, Never>
 
-    init(audio: AsyncStream<AudioChunk>, step: Int, overlap: Int, capacity: Int = 30 * 16_000) {
+    init(audio: AsyncStream<AudioChunk>, step: Int, overlap: Int, capacity: Int = 30 * 16_000,
+         onDrop: @escaping @Sendable () -> Void) {
         let (stream, output) = AsyncStream.makeStream(of: Window.self, bufferingPolicy: .bufferingNewest(max(1, capacity / step)))
         self.stream = stream
         producer = Task.detached(priority: .userInitiated) {
@@ -22,13 +23,12 @@ struct WhisperWindows: Sendable {
             var buffer: [Float] = []
             var start: Int64 = 0
             var fresh = 0
-            var dropped = 0
 
             func emit(last: Bool) {
                 guard fresh > 0 else { return }
                 let count = last ? buffer.count : max(0, buffer.count - overlap)
                 let window = Window(samples: buffer, start: start, finalCount: count, last: last)
-                if case .dropped = output.yield(window) { dropped += 1 }
+                if case .dropped = output.yield(window) { onDrop() }
                 buffer.removeFirst(count)
                 start += Int64(count)
                 fresh = 0
@@ -51,7 +51,6 @@ struct WhisperWindows: Sendable {
                 if chunk.endsUtterance { emit(last: true) }
             }
             if !Task.isCancelled { emit(last: true) }
-            return dropped
         }
     }
 }

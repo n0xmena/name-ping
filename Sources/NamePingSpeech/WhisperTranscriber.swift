@@ -39,7 +39,9 @@ public final class WhisperTranscriber: Transcriber, @unchecked Sendable {
         let rate = AudioChunk.sampleRate
         let step = max(1, Int(min(options.step, 30) * rate))
         let overlap = max(0, Int(min(options.window, 30) * rate) - step)
-        let windows = WhisperWindows(audio: audio, step: step, overlap: overlap)
+        let windows = WhisperWindows(audio: audio, step: step, overlap: overlap) {
+            continuation.finish(throwing: SpeechFailure.degraded)
+        }
         let task = Task.detached(priority: .userInitiated) {
             defer {
                 windows.producer.cancel()
@@ -69,7 +71,10 @@ public final class WhisperTranscriber: Transcriber, @unchecked Sendable {
                 }
             }
         }
-        continuation.onTermination = { _ in task.cancel() }
+        continuation.onTermination = { _ in
+            windows.producer.cancel()
+            task.cancel()
+        }
         lock.withLock {
             self.task?.cancel()
             self.task = task

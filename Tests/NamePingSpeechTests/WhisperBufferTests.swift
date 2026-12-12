@@ -55,12 +55,16 @@ private final class SlowDecoder: WhisperDecoding, @unchecked Sendable {
 
 @Test func whisperOverflowAndCaptureGapsKeepAbsoluteTime() async {
     let (audio, feed) = AsyncStream.makeStream(of: AudioChunk.self)
-    let queue = WhisperWindows(audio: audio, step: 4, overlap: 2, capacity: 8)
+    let (drops, report) = AsyncStream.makeStream(of: Void.self)
+    let queue = WhisperWindows(audio: audio, step: 4, overlap: 2, capacity: 8) { report.yield(()) }
     for i in [0, 4, 8, 24] {
         feed.yield(AudioChunk(samples: (i..<(i + 4)).map(Float.init), startSample: Int64(i)))
     }
     feed.finish()
-    let dropped = await queue.producer.value
+    await queue.producer.value
+    report.finish()
+    var dropped = 0
+    for await _ in drops { dropped += 1 }
     var retained: [WhisperWindows.Window] = []
     for await window in queue.stream { retained.append(window) }
     #expect(dropped == 2)
@@ -81,4 +85,19 @@ private final class SlowDecoder: WhisperDecoding, @unchecked Sendable {
     #expect(!WhisperTranscriber.containsSpeech(samples, threshold: 0.003))
     samples.replaceSubrange(4800..<5120, with: repeatElement(0.004, count: 320))
     #expect(WhisperTranscriber.containsSpeech(samples, threshold: 0.003))
+}
+
+@Test func whisperOverflowReportsDegradedRecognitionDuringLoad() async {
+    let engine = WhisperTranscriber(options: .init()) {
+        try? await Task.sleep(for: .seconds(5))
+        return nil
+    }
+    let (audio, feed) = AsyncStream.makeStream(of: AudioChunk.self)
+    let results = engine.start(audio: audio)
+    feed.yield(AudioChunk(samples: Array(repeating: 0.1, count: 33 * 16000)))
+    await #expect(throws: SpeechFailure.degraded) {
+        for try await _ in results {}
+    }
+    feed.finish()
+    engine.stop()
 }
