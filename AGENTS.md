@@ -19,8 +19,8 @@ macOS menu-bar app that alerts you when someone says your name in a Zoom meeting
 - UI screenshots (onboarding 1-4 + open menu, fresh throwaway defaults domain, never registers a login item): `scripts/verify-ui.sh` → `Design/verify/*.png`
 
 ## Models
-- In T3 Code only Claude models build (Opus 5.5 or Fable 5.2), for the main agent and any subagents. Never delegate building to Codex/GPT models.
-- GPT-6.3 Astra is used only for read-only code review, started separately by Dev.
+- In T3 Code, both Claude models (Opus 5.5 / Fable 5.2) and GPT-6.3 Astra may build.
+- Every change gets a fresh read-only review thread before a release.
 
 ## Rules
 - Privacy: audio and transcripts never leave the Mac or touch disk. Keep them in memory only; no logging of transcript text. The only network access is the one-time Whisper model download (and Apple's own on-device speech asset install).
