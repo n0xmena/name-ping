@@ -6,7 +6,7 @@ A macOS menu-bar app that taps you on the shoulder when someone says your name i
 
 ## What it is and why
 
-- Sayantan has ADHD. He zones out in calls and misses the moment someone says his name.
+- I have ADHD. I zone out in calls and miss the moment someone says my name.
 - [meetingmention.com](https://meetingmention.com) solves this for Google Meet and Teams in the browser. Nothing did it for the **native macOS Zoom app**, so NamePing does.
 - It is not tied to one person. Anyone can use it with their own name, nicknames and spellings.
 
@@ -17,7 +17,7 @@ Install once, set up once, then it runs by itself during every Zoom call.
 1. **Install.** Open the DMG, drag **NamePing** to **Applications**, and open it.
    - The build is unsigned, so the first launch is blocked once. Go to *System Settings → Privacy & Security* and click **Open Anyway** (details in [Install](#install)).
 2. **Set up once.** A four-step welcome window opens:
-   1. **Your name.** Your name plus nicknames and other spellings, in any script (`Sayan`, `সায়ন্তন`, `सायंतन`). Press Return after each one.
+   1. **Your name.** Your name plus nicknames and other spellings, in any script (`Anu`, `অনন্যা`, `अनन्या`). Press Return after each one.
    2. **Languages and speech engine.**
       - **English** works right away with **Apple** on macOS 26 (macOS may first install its own on-device speech files).
       - **Hindi and Bengali** need **Whisper**, a one-time **488 MB** download that keeps going in the background.
@@ -37,7 +37,7 @@ Install once, set up once, then it runs by itself during every Zoom call.
   - The menu reads **Waiting for Zoom** until the meeting plays sound, then **Listening to Zoom**.
   - When Zoom quits, NamePing stops listening.
 - **When someone says your name:**
-  - You get a banner (`Someone said "Sayan"` · Zoom · the words around it) and a chime. Click the banner to jump back to Zoom.
+  - You get a banner (`Someone said "Anu"` · Zoom · the words around it) and a chime. Click the banner to jump back to Zoom.
   - The menu-bar icon turns solid for about 10 seconds.
   - The menu keeps the last 5 mentions until you quit.
 - **Pause any time** with the switch in the menu (or ⌘P while it's open). Pause isn't remembered: NamePing always starts listening on launch.

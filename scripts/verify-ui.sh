@@ -41,7 +41,7 @@ for page in 1 2 3 4; do
 done
 
 # Filled-in states: chips in three scripts; Hindi + Bengali with Whisper selected.
-defaults write "$SUITE" nameProfile -data "$(profile_hex '{"displayName":"Sayantan","variants":["Sayan","Shayantan","সায়ন্তন","सायंतन"],"engine":"whisper","languages":["en","hi","bn"]}')"
+defaults write "$SUITE" nameProfile -data "$(profile_hex '{"displayName":"Ananya","variants":["Anu","Anannya","অনন্যা","अनन्या"],"engine":"whisper","languages":["en","hi","bn"]}')"
 snap "onboarding-1-filled.png" -NPOnboardingPage 1
 snap "onboarding-2-whisper-hi-bn.png" -NPOnboardingPage 2
 

@@ -95,9 +95,9 @@ public struct NameMatcher: Sendable {
             }
         }
 
-        // Engines often split an unfamiliar name into common words ("say Anton" for "Sayantan"):
+        // Engines often split an unfamiliar name into common words ("an Anya" for "Ananya"):
         // compare one extra adjacent word, joined without spaces. Only for longer names, so short
-        // ones can't be assembled from ordinary words ("say an" → "Sayan").
+        // ones can't be assembled from ordinary words ("a nu" → "Anu").
         for variant in variants {
             let target = Array(variant.words.joined().unicodeScalars)
             let n = variant.words.count + 1
@@ -113,7 +113,7 @@ public struct NameMatcher: Sendable {
     }
 
     private func isMishearing(_ candidate: [Unicode.Scalar], of target: [Unicode.Scalar]) -> Bool {
-        // A different word that contains the name ("Sayantani") is not a mishearing of it.
+        // A different word that contains the name ("Ananyaa") is not a mishearing of it.
         if Self.contains(candidate, target) || Self.contains(target, candidate) { return false }
         let longest = max(candidate.count, target.count)
         guard abs(candidate.count - target.count) <= Int(Double(longest) * fuzzyThreshold) else { return false }
@@ -124,7 +124,7 @@ public struct NameMatcher: Sendable {
     // MARK: Helpers
 
     /// NFKC, case/diacritic/width fold, and virama removal. Speech engines write the same Indic name
-    /// with a conjunct or an anusvara (सायन्तन / सायंतन); dropping the virama brings those within one edit.
+    /// with a conjunct or an anusvara (प्रियङ्का / प्रियंका); dropping the virama brings those within one edit.
     public static func normalize(_ s: String) -> String {
         let folded = s.precomposedStringWithCompatibilityMapping
             .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)

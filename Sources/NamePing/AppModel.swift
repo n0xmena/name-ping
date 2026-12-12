@@ -397,9 +397,9 @@ final class AppModel {
     private func seedDemoMentions() {
         let now = Date()
         recentMentions = [
-            MentionEvent(matchedVariant: "Sayantan", snippet: "…okay so Sayantan, can you take the next item on the…", at: now, heard: "Sayantan"),
-            MentionEvent(matchedVariant: "Sayan", snippet: "…I think Sayan already sent the doc to everyone…", at: now - 12 * 60, heard: "Sayan"),
-            MentionEvent(matchedVariant: "সায়ন্তন", snippet: "…সায়ন্তন দা, তুমি কি শুনতে পাচ্ছ…", at: now - 3 * 3600, heard: "সায়ন্তন"),
+            MentionEvent(matchedVariant: "Ananya", snippet: "…okay so Ananya, can you take the next item on the…", at: now, heard: "Ananya"),
+            MentionEvent(matchedVariant: "Anu", snippet: "…I think Anu already sent the doc to everyone…", at: now - 12 * 60, heard: "Anu"),
+            MentionEvent(matchedVariant: "অনন্যা", snippet: "…অনন্যা দি, তুমি কি শুনতে পাচ্ছ…", at: now - 3 * 3600, heard: "অনন্যা"),
         ]
         highlight()
     }

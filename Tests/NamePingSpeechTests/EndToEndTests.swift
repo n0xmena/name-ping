@@ -8,7 +8,7 @@ import Testing
 /// Opt-in (downloads the 488 MB Whisper model on first run): `NAMEPING_E2E=1 scripts/test.sh --filter EndToEnd`
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["NAMEPING_E2E"] == "1"))
 struct EndToEndTests {
-    static let profile = NameProfile(displayName: "Sayantan", variants: ["Sayan", "सायन्तन", "সায়ন্তন"])
+    static let profile = NameProfile(displayName: "Ananya", variants: ["Anu", "अनन्या", "অনন্যা"])
 
     struct Clip: Sendable, CustomTestStringConvertible {
         var language: Language
@@ -18,11 +18,11 @@ struct EndToEndTests {
     }
 
     static let allClips = [
-        Clip(language: .english, text: "Hey Sayantan, can you share your screen?", mentionsName: true),
+        Clip(language: .english, text: "Hey Ananya, can you share your screen?", mentionsName: true),
         Clip(language: .english, text: "Let's move on to the next item on the agenda.", mentionsName: false),
-        Clip(language: .hindi, text: "सायन्तन, क्या आप अपनी स्क्रीन शेयर कर सकते हैं?", mentionsName: true),
+        Clip(language: .hindi, text: "अनन्या, क्या आप अपनी स्क्रीन शेयर कर सकते हैं?", mentionsName: true),
         Clip(language: .hindi, text: "चलिए अगले विषय पर चलते हैं।", mentionsName: false),
-        Clip(language: .bengali, text: "সায়ন্তন, তুমি কি তোমার স্ক্রিন শেয়ার করতে পারবে?", mentionsName: true),
+        Clip(language: .bengali, text: "অনন্যা, তুমি কি তোমার স্ক্রিন শেয়ার করতে পারবে?", mentionsName: true),
         Clip(language: .bengali, text: "চলো পরের বিষয়ে যাই।", mentionsName: false),
     ]
     /// Languages without an installed TTS voice are left out (reported by `voicesAvailable`).

@@ -11,11 +11,11 @@ private actor Recorder {
     @Test func fakeTranscriberToMatcherRecordsMentions() async {
         let script = [
             TranscriptSegment(text: "okay so", start: 0, end: 0.5, isFinal: false),
-            TranscriptSegment(text: "okay so sayan", start: 0, end: 1.0, isFinal: false),
-            TranscriptSegment(text: "okay so Sayantan can you", start: 0, end: 1.6, isFinal: false),
-            TranscriptSegment(text: "Okay so Sayantan, can you share?", start: 0, end: 2.0, isFinal: true),
-            TranscriptSegment(text: "I sent the essay to Sayantani", start: 3, end: 5, isFinal: true),
-            TranscriptSegment(text: "sayanton are you there", start: 30, end: 31, isFinal: true),
+            TranscriptSegment(text: "okay so anu", start: 0, end: 1.0, isFinal: false),
+            TranscriptSegment(text: "okay so Ananya can you", start: 0, end: 1.6, isFinal: false),
+            TranscriptSegment(text: "Okay so Ananya, can you share?", start: 0, end: 2.0, isFinal: true),
+            TranscriptSegment(text: "I sent the manual to Ananyaa", start: 3, end: 5, isFinal: true),
+            TranscriptSegment(text: "ananyo are you there", start: 30, end: 31, isFinal: true),
         ]
         let transcriber = FakeTranscriber(script: script)
 
@@ -27,16 +27,16 @@ private actor Recorder {
         let calls = Counter()
         let t0 = Date(timeIntervalSinceReferenceDate: 0)
         let pipeline = MentionPipeline(
-            matcher: NameMatcher(profile: NameProfile(displayName: "Sayantan", variants: ["Sayan"])),
+            matcher: NameMatcher(profile: NameProfile(displayName: "Ananya", variants: ["Anu"])),
             clock: { calls.next() < 3 ? t0 : t0 + 60 }
         )
         let recorder = Recorder()
         await pipeline.run(transcriber: transcriber, audio: audio) { await recorder.record($0) }
 
         let events = await recorder.events
-        #expect(events.map(\.matchedVariant) == ["Sayan", "Sayantan"])
-        #expect(events.map(\.snippet) == ["…okay so sayan…", "…sayanton are you there…"])
-        #expect(events.map(\.heard) == ["sayan", "sayanton"])
+        #expect(events.map(\.matchedVariant) == ["Anu", "Ananya"])
+        #expect(events.map(\.snippet) == ["…okay so anu…", "…ananyo are you there…"])
+        #expect(events.map(\.heard) == ["anu", "ananyo"])
         #expect(events.map(\.at) == [t0, t0 + 60])
         #expect(transcriber.chunksReceived == 3)
     }

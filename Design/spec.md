@@ -72,7 +72,7 @@ Export PNGs for `AppIcon.appiconset`: 16, 32, 64, 128, 256, 512, 1024 px (the us
 - **Body:** Add your name and the ways people say or spell it. Any script works.
 - **Label:** Your name — `TextField`, placeholder `Your first name`, autofocus.
 - **Label:** Nicknames and other spellings
-  - Chips row (wrapping flow, gap 6): each chip = text + `xmark` button (accessibility "Remove Sayan").
+  - Chips row (wrapping flow, gap 6): each chip = text + `xmark` button (accessibility "Remove Anu").
   - `TextField` below, placeholder `Add another, then press Return`. Return adds a chip and clears the field. Comma also splits. Duplicates (case-insensitive) are ignored silently. Max 20 entries, 40 chars each.
 - Accept any Unicode (Latin, Devanagari, Bengali). No "suggestions" feature.
 - **Footer:** `Continue` (disabled until "Your name" has non-space text).
@@ -130,9 +130,9 @@ Use `.menuBarExtraStyle(.window)` (needed for two-line mention rows). Panel widt
 │         English, Hindi · Whisper     │
 │ ──────────────────────────────────── │  divider, inset 14
 │ Recent mentions                      │  meta, semibold, secondary
-│ • "…so Sayantan, can you take the…"  │  up to 5 rows, newest first
+│ • "…so Ananya, can you take the…"    │  up to 5 rows, newest first
 │   Just now                           │
-│   "…I think Sayan already sent…"     │
+│   "…I think Anu already sent…"       │
 │   12 min ago                         │
 │ ──────────────────────────────────── │
 │ Settings…                        ⌘,  │  menu-style rows, hover = accent fill
@@ -177,9 +177,9 @@ Standard `Settings` scene, 2 tabs re-using onboarding content: **Name** (screen 
 `UNMutableNotificationContent`:
 | Field | Format | Example |
 |---|---|---|
-| title | `Someone said “{matchedVariant}”` | Someone said “Sayan” |
+| title | `Someone said “{matchedVariant}”` | Someone said “Anu” |
 | subtitle | `Zoom` | Zoom |
-| body | same snippet as the menu row, plain text (no bold), max ~120 chars | “…I think Sayan already sent the doc to everyone…” |
+| body | same snippet as the menu row, plain text (no bold), max ~120 chars | “…I think Anu already sent the doc to everyone…” |
 | sound | `.default` | |
 | threadIdentifier | `mentions` | |
 | interruptionLevel | `.active` | |
