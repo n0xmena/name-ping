@@ -2,6 +2,8 @@ import Foundation
 
 /// Audio → Transcriber → NameMatcher → mention callback.
 public actor MentionPipeline {
+    private var runID = UUID()
+    private var active: (any Transcriber)?
     private var matcher: NameMatcher
     private let clock: @Sendable () -> Date
 
@@ -22,12 +24,22 @@ public actor MentionPipeline {
         audio: AsyncStream<AudioChunk>,
         onMention: @escaping @Sendable (MentionEvent) async -> Void
     ) async {
+        guard !Task.isCancelled else { return }
+        let id = UUID()
+        runID = id
+        active?.stop()
+        active = transcriber
+        matcher.beginSession()
         let segments = transcriber.start(audio: audio)
         for await segment in segments {
+            guard runID == id, !Task.isCancelled else { break }
             if let event = matcher.process(segment, now: clock()) {
                 await onMention(event)
             }
         }
-        transcriber.stop()
+        if runID == id {
+            active = nil
+            transcriber.stop()
+        }
     }
 }

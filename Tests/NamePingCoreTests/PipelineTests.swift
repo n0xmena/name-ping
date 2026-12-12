@@ -47,3 +47,22 @@ private final class Counter: @unchecked Sendable {
     private var value = 0
     func next() -> Int { lock.withLock { defer { value += 1 }; return value } }
 }
+
+@Test func repeatedSessionResetsAudioRanges() async {
+    let calls = Counter()
+    let origin = Date(timeIntervalSinceReferenceDate: 0)
+    let pipeline = MentionPipeline(
+        matcher: NameMatcher(profile: NameProfile(displayName: "Ananya")),
+        clock: { calls.next() < 2 ? origin : origin + 60 }
+    )
+    let recorder = Recorder()
+    for _ in 0..<2 {
+        let script = [false, true].map {
+            TranscriptSegment(text: "Ananya here", start: 0, end: 1, isFinal: $0)
+        }
+        await pipeline.run(transcriber: FakeTranscriber(script: script), audio: AsyncStream { $0.finish() }) {
+            await recorder.record($0)
+        }
+    }
+    #expect(await recorder.events.map(\.at) == [origin, origin + 60])
+}

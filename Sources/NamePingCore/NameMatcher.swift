@@ -45,6 +45,11 @@ public struct NameMatcher: Sendable {
         self.variants = Self.prepare(profile)
     }
 
+    // A new transcriber starts at sample zero. The wall-clock cooldown remains valid.
+    mutating func beginSession() {
+        handledRanges.removeAll()
+    }
+
     // MARK: Stateful
 
     public mutating func process(_ segment: TranscriptSegment, now: Date) -> MentionEvent? {
