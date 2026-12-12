@@ -119,3 +119,23 @@ private final class RingFixture: @unchecked Sendable {
     #expect(abs(end - 512) < 32)
     #expect(worker.lastSoundTime.isFinite)
 }
+
+@Test func fiftyMillisecondDrainsKeepUpWithSmallCallbacks() throws {
+    let fixture = try RingFixture()
+    let interval = CaptureWorker.drainMilliseconds
+    #expect(interval == 50)
+    var written = 0, read = 0
+    // Advance a 48 kHz clock in 50 ms steps, rounding up for callbacks in flight.
+    for tick in 1...200 {
+        let due = (tick * interval * 48 + 127) / 128
+        while written < due {
+            fixture.write(written)
+            written += 1
+        }
+        while let index = fixture.read() {
+            #expect(index == read)
+            read += 1
+        }
+    }
+    #expect(NPRingOverruns(fixture.ring) == 0 && read == 3750)
+}

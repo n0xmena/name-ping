@@ -7,6 +7,7 @@ import NamePingSpeech
 /// Only the worker queue reads packets, runs the converter and publishes audio.
 /// The owner keeps this object alive until the device and IO proc have stopped.
 final class CaptureWorker: @unchecked Sendable {
+    static let drainMilliseconds = 50
     let ring: OpaquePointer
     private let converter: TapConverter
     private let gate = SpeechGate()
@@ -19,7 +20,7 @@ final class CaptureWorker: @unchecked Sendable {
         self.ring = ring
         self.converter = converter
         timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now(), repeating: .milliseconds(10), leeway: .milliseconds(2))
+        timer.schedule(deadline: .now(), repeating: .milliseconds(Self.drainMilliseconds), leeway: .milliseconds(2))
         timer.setEventHandler { [weak self] in self?.drain() }
         timer.resume()
     }
