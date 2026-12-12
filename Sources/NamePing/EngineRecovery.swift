@@ -38,6 +38,8 @@ final class EngineRecovery {
         return id
     }
 
+    func accepts(_ id: UUID) -> Bool { current == id && !Task.isCancelled }
+
     func invalidate() { current = nil }
 
     func reset() {

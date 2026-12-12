@@ -39,9 +39,14 @@ public actor MentionPipeline {
         let segments = transcriber.start(audio: audio)
         for try await segment in segments {
             guard runID == id, !Task.isCancelled else { break }
-            if let event = matcher.process(segment, now: clock()) {
+            // Main-actor delivery may suspend across pause or replacement. Commit the
+            // cooldown only if that run still owns the pipeline after delivery.
+            var candidate = matcher
+            if let event = candidate.process(segment, now: clock()) {
                 await onMention(event)
+                guard runID == id, !Task.isCancelled else { break }
             }
+            matcher.commitRecognition(from: candidate)
         }
     }
 }

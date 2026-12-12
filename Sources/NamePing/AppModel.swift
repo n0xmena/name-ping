@@ -348,7 +348,7 @@ final class AppModel {
     private func startListening() {
         let id = recovery.begin()
         listenTask = Task {
-            guard recovery.current == id, !Task.isCancelled else { return }
+            guard recovery.accepts(id) else { return }
             let tap = ZoomAudioTap()
             let bursts: AsyncStream<SpeechBurst>
             do {
@@ -364,7 +364,7 @@ final class AppModel {
             healthTask = Task { [weak self] in
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(1))
-                    guard !Task.isCancelled, let self, self.tap === tap else { return }
+                    guard let self, self.recovery.accepts(id), self.tap === tap else { return }
                     let status = tap.checkHealth()
                     self.zoomAudioActive = status.active
                     if status.restart {
@@ -379,7 +379,7 @@ final class AppModel {
                 var prepared: (any Transcriber)?
                 for await burst in bursts {
                     if prepared == nil { prepared = await prepareTranscriber(run: id) }
-                    guard !Task.isCancelled, recovery.current == id else { return }
+                    guard recovery.accepts(id) else { return }
                     guard let prepared else { stopRun(); return }
                     try await pipeline.run(transcriber: prepared, audio: burst.audio) { event in
                         await self.record(event, run: id)
@@ -398,14 +398,18 @@ final class AppModel {
     private func prepareTranscriber(run: UUID) async -> (any Transcriber)? {
         let languages = profile.orderedLanguages
         let resolved = await SpeechEngineResolver.resolve(profile.engine, languages: languages)
-        guard !Task.isCancelled, recovery.current == run else { return nil }
+        guard recovery.accepts(run) else { return nil }
         resolvedEngine = resolved
         guard modelState.allowsPreparation(for: resolved.engine) else { return nil }
         do {
             if resolved.engine == .apple, #available(macOS 26, *) {
-                for locale in resolved.appleLocales { try await AppleTranscriber.installAssets(for: locale) }
+                for locale in resolved.appleLocales {
+                    guard recovery.accepts(run) else { return nil }
+                    try await AppleTranscriber.installAssets(for: locale)
+                }
                 return AppleTranscriber(locales: resolved.appleLocales, hints: profile.allNames)
             }
+            guard recovery.accepts(run) else { return nil }
             let model = try await downloadWhisperModel()
             return WhisperTranscriber(modelURL: model, languages: languages)
         } catch {
@@ -432,7 +436,7 @@ final class AppModel {
     }
 
     private func record(_ event: MentionEvent, run: UUID) {
-        guard recovery.current == run else { return }
+        guard recovery.accepts(run) else { return }
         recentMentions.insert(event, at: 0)
         if recentMentions.count > 5 { recentMentions.removeLast(recentMentions.count - 5) }
         highlight()

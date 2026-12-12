@@ -72,3 +72,33 @@ import Testing
         #expect(starts == 1 && recovery.exhausted)
     }
 }
+
+@MainActor @Test(.timeLimit(.minutes(1))) func pausedDeliveryCannotPublishOrConsumeCooldown() async throws {
+    let recovery = EngineRecovery()
+    let pipeline = MentionPipeline(matcher: NameMatcher(profile: NameProfile(displayName: "Ananya")))
+    let script = [TranscriptSegment(text: "Ananya", start: 0, end: 1, isFinal: true)]
+    let old = recovery.begin()
+    let (waiting, signal) = AsyncStream.makeStream(of: CheckedContinuation<Void, Never>.self)
+    let (events, notifications) = AsyncStream.makeStream(of: UUID.self)
+    let stale = Task {
+        try await pipeline.run(transcriber: FakeTranscriber(script: script), audio: AsyncStream { $0.finish() }) { _ in
+            await withCheckedContinuation { signal.yield($0) }
+            if await recovery.accepts(old) { notifications.yield(old) }
+        }
+    }
+    var iterator = waiting.makeAsyncIterator()
+    let resume = try #require(await iterator.next())
+    recovery.invalidate()
+    stale.cancel()
+    let next = recovery.begin()
+    #expect(!recovery.accepts(old) && recovery.accepts(next))
+    resume.resume()
+    try await stale.value
+    try await pipeline.run(transcriber: FakeTranscriber(script: script), audio: AsyncStream { $0.finish() }) { _ in
+        if await recovery.accepts(next) { notifications.yield(next) }
+    }
+    notifications.finish()
+    var delivered: [UUID] = []
+    for await id in events { delivered.append(id) }
+    #expect(delivered == [next])
+}

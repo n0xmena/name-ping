@@ -52,6 +52,13 @@ public struct NameMatcher: Sendable {
         tails.removeAll()
     }
 
+    /// Preserve any settings changes that arrived while the event was in flight.
+    mutating func commitRecognition(from candidate: Self) {
+        lastFiredAt = candidate.lastFiredAt
+        handledRanges = candidate.handledRanges
+        tails = candidate.tails
+    }
+
     // MARK: Stateful
 
     public mutating func process(_ segment: TranscriptSegment, now: Date) -> MentionEvent? {
