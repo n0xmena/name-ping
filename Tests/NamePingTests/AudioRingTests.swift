@@ -106,14 +106,15 @@ private final class RingFixture: @unchecked Sendable {
 
 @Test(.timeLimit(.minutes(1))) func workerPublishesAndFinishesAfterIOStops() async throws {
     let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
-    let (audio, output) = AsyncStream.makeStream(of: AudioChunk.self)
-    let worker = try CaptureWorker(converter: TapConverter(format: format), output: output)
+    let worker = try CaptureWorker(converter: TapConverter(format: format))
     for i in 0..<12 { RingFixture.write(i, to: worker.ring) }
     var end: Int64 = 0
-    for await chunk in audio {
-        #expect(chunk.startSample == end)
-        end += Int64(chunk.samples.count)
-        if end >= 480 { worker.stop() }
+    for await burst in worker.bursts {
+        worker.stop()
+        for await chunk in burst.audio {
+            #expect(chunk.startSample == end)
+            end += Int64(chunk.samples.count)
+        }
     }
     #expect(abs(end - 512) < 32)
     #expect(worker.lastSoundTime.isFinite)

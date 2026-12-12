@@ -9,27 +9,26 @@ import NamePingSpeech
 final class CaptureWorker: @unchecked Sendable {
     let ring: OpaquePointer
     private let converter: TapConverter
-    private let output: AsyncStream<AudioChunk>.Continuation
+    private let gate = SpeechGate()
+    var bursts: AsyncStream<SpeechBurst> { gate.bursts }
     private let queue = DispatchQueue(label: "dev.nameping.convert", qos: .userInitiated)
     private let timer: DispatchSourceTimer
-    private var lastSound = -TimeInterval.infinity
 
-    init(converter: TapConverter, output: AsyncStream<AudioChunk>.Continuation) throws {
+    init(converter: TapConverter) throws {
         guard let ring = NPRingCreate() else { throw ZoomAudioTap.TapError.coreAudio("allocate audio ring", -1) }
         self.ring = ring
         self.converter = converter
-        self.output = output
         timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: .milliseconds(10), leeway: .milliseconds(2))
         timer.setEventHandler { [weak self] in self?.drain() }
         timer.resume()
     }
 
-    var lastSoundTime: TimeInterval { queue.sync { lastSound } }
+    var lastSoundTime: TimeInterval { queue.sync { gate.lastSound } }
 
     func stop() {
         timer.cancel()
-        queue.sync { output.finish() }
+        queue.sync { gate.finish() }
     }
 
     deinit { NPRingDestroy(ring) }
@@ -44,14 +43,11 @@ final class CaptureWorker: @unchecked Sendable {
                 guard NPRingPeek(ring, &list, &position) else { break }
                 defer { NPRingRelease(ring) }
                 guard let chunk = try converter.chunk(&list, position: position) else { continue }
-                if WhisperTranscriber.rms(chunk.samples) > 0.003 {
-                    lastSound = ProcessInfo.processInfo.systemUptime
-                }
-                if case .terminated = output.yield(chunk) { timer.cancel(); return }
+                gate.feed(chunk)
             }
         } catch {
             timer.cancel()
-            output.finish()
+            gate.finish()
         }
     }
 }

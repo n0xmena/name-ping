@@ -52,7 +52,7 @@ public final class WhisperTranscriber: Transcriber, @unchecked Sendable {
             defer { context.free() }
             for await window in windows.stream {
                 guard !Task.isCancelled else { break }
-                guard Self.rms(window.samples) >= options.silenceRMS else { continue }
+                guard Self.containsSpeech(window.samples, threshold: options.silenceRMS) else { continue }
                 let offset = Double(window.start) / rate
                 let finalBefore = Double(window.finalCount) / rate
                 guard let segments = await context.transcribe(window.samples, languages: languages) else {
@@ -88,6 +88,15 @@ public final class WhisperTranscriber: Transcriber, @unchecked Sendable {
     /// process exits: ggml's Metal backend aborts at exit if a context is still alive.
     public static func releaseAll() {
         WhisperContext.freeAll()
+    }
+
+    /// Check the same 20 ms blocks as capture so a short word survives a long quiet tail.
+    static func containsSpeech(_ samples: [Float], threshold: Float) -> Bool {
+        for start in stride(from: 0, to: samples.count, by: 320) {
+            let block = samples[start..<min(samples.count, start + 320)]
+            if block.reduce(0, { $0 + $1 * $1 }) >= threshold * threshold * Float(block.count) { return true }
+        }
+        return false
     }
 
     public static func rms(_ samples: [Float]) -> Float {

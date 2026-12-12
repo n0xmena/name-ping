@@ -75,3 +75,10 @@ private final class SlowDecoder: WhisperDecoding, @unchecked Sendable {
         try await pipeline.run(transcriber: engine, audio: AsyncStream { _ in }) { _ in }
     }
 }
+
+@Test func shortSpeechSurvivesSurroundingSilence() {
+    var samples = [Float](repeating: 0, count: 40_000)
+    #expect(!WhisperTranscriber.containsSpeech(samples, threshold: 0.003))
+    samples.replaceSubrange(4800..<5120, with: repeatElement(0.004, count: 320))
+    #expect(WhisperTranscriber.containsSpeech(samples, threshold: 0.003))
+}

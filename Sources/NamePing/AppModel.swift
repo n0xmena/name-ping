@@ -350,9 +350,9 @@ final class AppModel {
         listenTask = Task {
             guard recovery.current == id, !Task.isCancelled else { return }
             let tap = ZoomAudioTap()
-            let audio: AsyncStream<AudioChunk>
+            let bursts: AsyncStream<SpeechBurst>
             do {
-                audio = try tap.start(processes: processes.ids)
+                bursts = try tap.start(processes: processes.ids)
             } catch ZoomAudioTap.TapError.unsupportedFormat {
                 fail(id, .format)
                 return
@@ -361,11 +361,6 @@ final class AppModel {
                 return
             }
             self.tap = tap
-            guard let transcriber = await prepareTranscriber(run: id) else {
-                if recovery.current == id { stopRun() }
-                return
-            }
-            guard !Task.isCancelled, recovery.current == id else { return }
             healthTask = Task { [weak self] in
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(1))
@@ -381,8 +376,15 @@ final class AppModel {
             }
             let failure: SpeechFailure
             do {
-                try await pipeline.run(transcriber: transcriber, audio: audio) { event in
-                    await self.record(event, run: id)
+                var prepared: (any Transcriber)?
+                for await burst in bursts {
+                    if prepared == nil { prepared = await prepareTranscriber(run: id) }
+                    guard !Task.isCancelled, recovery.current == id else { return }
+                    guard let prepared else { stopRun(); return }
+                    try await pipeline.run(transcriber: prepared, audio: burst.audio) { event in
+                        await self.record(event, run: id)
+                    }
+                    guard burst.ended else { throw SpeechFailure.ended }
                 }
                 failure = .ended
             } catch {

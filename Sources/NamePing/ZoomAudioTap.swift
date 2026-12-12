@@ -54,7 +54,7 @@ final class ZoomAudioTap {
         return CaptureRoute(output: output, format: format, tapFormat: tapFormat)
     }
 
-    func start(processes: [AudioObjectID]) throws -> AsyncStream<AudioChunk> {
+    func start(processes: [AudioObjectID]) throws -> AsyncStream<SpeechBurst> {
         do {
             return try startTap(processes: processes)
         } catch {
@@ -85,7 +85,7 @@ final class ZoomAudioTap {
 
     // MARK: Setup
 
-    private func startTap(processes: [AudioObjectID]) throws -> AsyncStream<AudioChunk> {
+    private func startTap(processes: [AudioObjectID]) throws -> AsyncStream<SpeechBurst> {
         guard !processes.isEmpty else { throw TapError.noZoomAudioProcess }
 
         let description = CATapDescription(monoMixdownOfProcesses: processes)
@@ -118,15 +118,14 @@ final class ZoomAudioTap {
         health = CaptureHealth(route: route, now: ProcessInfo.processInfo.systemUptime)
         let converter = try TapConverter(format: route.format)
 
-        let (stream, continuation) = AsyncStream.makeStream(of: AudioChunk.self, bufferingPolicy: .bufferingNewest(256))
-        let worker = try CaptureWorker(converter: converter, output: continuation)
+        let worker = try CaptureWorker(converter: converter)
         self.worker = worker
         var procID: AudioDeviceIOProcID?
         try check(NPRingRegister(aggregate, worker.ring, &procID),
                   "create IO proc")
         ioProcID = procID
         try check(AudioDeviceStart(aggregate, procID), "start device")
-        return stream
+        return worker.bursts
     }
 
     // MARK: Core Audio helpers
