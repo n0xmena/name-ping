@@ -67,9 +67,10 @@ final class AppModel {
     /// True for 10 s after a mention (menu-bar glyph + unread dot).
     private(set) var isMentionHighlighted = false
     var captureError: String? { recovery.problem }
-    private(set) var resolvedEngine: ResolvedEngine?
+    private let selection = EngineSelection()
+    var resolvedEngine: ResolvedEngine? { selection.resolved }
     /// Selected languages Apple Speech can't handle on this Mac.
-    private(set) var appleUnsupported: [Language] = []
+    var appleUnsupported: [Language] { resolvedEngine?.unsupported ?? [] }
     private(set) var modelState: ModelState = .checking
     private(set) var audioPermission: PermissionStatus = AudioCapturePermission.status
     private(set) var alertsPermission: PermissionStatus = .notAsked
@@ -329,14 +330,7 @@ final class AppModel {
     }
 
     private func refreshEngine() {
-        let (engine, languages) = (profile.engine, profile.orderedLanguages)
-        Task {
-            let resolved = await SpeechEngineResolver.resolve(engine, languages: languages)
-            let unsupported = await SpeechEngineResolver.appleUnsupportedLanguages(languages)
-            guard engine == profile.engine, languages == profile.orderedLanguages else { return }
-            resolvedEngine = resolved
-            appleUnsupported = unsupported
-        }
+        selection.select(profile.engine, languages: profile.orderedLanguages)
     }
 
     private func reconcile() {
@@ -419,9 +413,7 @@ final class AppModel {
     /// Resolves the engine, then installs what it needs (Apple assets or the Whisper model).
     private func prepareTranscriber(run: UUID) async -> (any Transcriber)? {
         let languages = profile.orderedLanguages
-        let resolved = await SpeechEngineResolver.resolve(profile.engine, languages: languages)
-        guard recovery.accepts(run) else { return nil }
-        resolvedEngine = resolved
+        guard let resolved = await selection.value(), recovery.accepts(run) else { return nil }
         guard modelState.allowsPreparation(for: resolved.engine) else { return nil }
         do {
             if resolved.engine == .apple, #available(macOS 26, *) {

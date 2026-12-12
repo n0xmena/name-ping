@@ -23,14 +23,6 @@ public final class AppleTranscriber: Transcriber, @unchecked Sendable {
         self.makeLane = makeLane
     }
 
-    /// The SpeechTranscriber locale for `language`, or nil if this Mac doesn't support it.
-    public static func supportedLocale(for language: Language) async -> Locale? {
-        let wanted = Locale(identifier: language.localeIdentifier)
-        let supported = await SpeechTranscriber.supportedLocales
-        return supported.first { $0.identifier(.bcp47) == wanted.identifier(.bcp47) }
-            ?? supported.first { $0.language.languageCode == wanted.language.languageCode }
-    }
-
     /// Downloads the on-device model assets for `locale` if they aren't installed yet.
     public static func installAssets(for locale: Locale) async throws {
         let module = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)

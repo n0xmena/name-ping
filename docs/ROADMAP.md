@@ -41,7 +41,7 @@ Flow: Astra fixes in its own T3 worktree -> fresh read-only Astra review -> CHAN
 ### Low
 - [x] 26. Screenshot mode can never capture real speech.
 - [x] 27. Download cancel race.
-- [ ] 28. Simplify engine/language selection.
+- [x] 28. Simplify engine/language selection.
 
 ## v0.2.0 - New features
 - [ ] **Quiet until my name**: one menu switch silences Zoom for you while NamePing keeps listening; sound returns on a mention, with banner + chime.
