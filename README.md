@@ -6,9 +6,9 @@ A macOS menu-bar app that taps you on the shoulder when someone says your name i
 
 ## What it is and why
 
-- I have ADHD. I zone out in calls and miss the moment someone says my name.
-- [meetingmention.com](https://meetingmention.com) solves this for Google Meet and Teams in the browser. Nothing did it for the **native macOS Zoom app**, so NamePing does.
-- It is not tied to one person. Anyone can use it with their own name, nicknames and spellings.
+- For anyone who zones out in calls and misses the moment their name is said.
+- [meetingmention.com](https://meetingmention.com) solves this for Google Meet and Teams in the browser. NamePing does it for the **native macOS Zoom app**.
+- Use it with your own name, nicknames and spellings, in any script.
 
 ## Quick start
 
