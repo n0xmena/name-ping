@@ -2,6 +2,7 @@ import CoreAudio
 import Foundation
 import NamePingCore
 import Testing
+import os
 @testable import NamePing
 
 @Test func quietTapDescriptionPreservesZoomCapture() {
@@ -84,5 +85,26 @@ private final class TestTap: ZoomCapture {
     while !tap.stopped { await Task.yield() }
     #expect(model.quietMode == .off && tap.changes == [.armed, .off])
     #expect(model.captureError != nil && model.quietDisabledReason != nil)
+    model.setListening(false)
+}
+
+@MainActor @Test(.timeLimit(.minutes(1))) func cooldownSuppressesAlertButRestoresZoomSound() async {
+    let now = OSAllocatedUnfairLock(initialState: Date())
+    let model = AppModel(profile: NameProfile(displayName: "Ananya"), launchOptions: LaunchOptions(),
+                         clock: { now.withLock { $0 } })
+    let tap = TestTap()
+    let engine = FakeTranscriber(script: [
+        .init(text: "Ananya", start: 0, end: 1, isFinal: true),
+        .init(text: "Ananya", start: 10, end: 11, isFinal: true)
+    ])
+    model.startListening(tap: tap, transcriber: engine)
+    tap.speak()
+    while model.recentMentions.isEmpty { await Task.yield() }
+    model.setQuietMode(true)
+    now.withLock { $0.addTimeInterval(8) }
+    tap.speak()
+    while model.quietMode == .armed { await Task.yield() }
+    #expect(tap.changes == [.armed, .off] && model.quietMode == .off)
+    #expect(model.recentMentions.count == 1)
     model.setListening(false)
 }

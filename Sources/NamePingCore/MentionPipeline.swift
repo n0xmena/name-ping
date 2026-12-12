@@ -22,6 +22,7 @@ public actor MentionPipeline {
     public func run(
         transcriber: any Transcriber,
         audio: AsyncStream<AudioChunk>,
+        onSuppressed: @Sendable () async -> Void = {},
         onMention: @escaping @Sendable (MentionEvent) async -> Void
     ) async throws {
         guard !Task.isCancelled else { return }
@@ -42,8 +43,11 @@ public actor MentionPipeline {
             // Main-actor delivery may suspend across pause or replacement. Commit the
             // cooldown only if that run still owns the pipeline after delivery.
             var candidate = matcher
-            if let event = candidate.process(segment, now: clock()) {
-                await onMention(event)
+            if let match = candidate.occurrence(segment, now: clock()) {
+                switch match {
+                case .alert(let event): await onMention(event)
+                case .suppressed: await onSuppressed()
+                }
                 guard runID == id, !Task.isCancelled else { break }
             }
             matcher.commitRecognition(from: candidate)

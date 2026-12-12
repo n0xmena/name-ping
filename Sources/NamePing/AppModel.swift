@@ -94,7 +94,7 @@ final class AppModel {
     @ObservationIgnored private lazy var settingsWindow = SettingsWindowController(model: self)
     @ObservationIgnored private lazy var onboardingWindow = OnboardingWindowController(model: self)
 
-    init(profile: NameProfile, launchOptions: LaunchOptions) {
+    init(profile: NameProfile, launchOptions: LaunchOptions, clock: @escaping @Sendable () -> Date = { Date() }) {
         self.launchOptions = launchOptions
         defaults = launchOptions.defaults
         let cooldown = defaults.object(forKey: "cooldownSeconds") as? Double ?? 20
@@ -102,7 +102,7 @@ final class AppModel {
         self.cooldown = cooldown
         self.soundEnabled = defaults.object(forKey: "soundEnabled") as? Bool ?? true
         self.onboardingDone = defaults.bool(forKey: "onboardingDone")
-        self.pipeline = MentionPipeline(matcher: NameMatcher(profile: profile, cooldown: cooldown))
+        self.pipeline = MentionPipeline(matcher: NameMatcher(profile: profile, cooldown: cooldown), clock: clock)
     }
 
     convenience init() {
@@ -436,7 +436,9 @@ final class AppModel {
                     guard let prepared else { stopRun(); return }
                     recognitionReady = true
                     zoomAudioActive = true
-                    try await pipeline.run(transcriber: prepared, audio: burst.audio) { event in
+                    try await pipeline.run(transcriber: prepared, audio: burst.audio, onSuppressed: {
+                        await self.record(nil, run: id)
+                    }) { event in
                         await self.record(event, run: id)
                     }
                     guard burst.ended else { throw SpeechFailure.ended }
@@ -490,9 +492,10 @@ final class AppModel {
         zoomAudioActive = false
     }
 
-    private func record(_ event: MentionEvent, run: UUID) {
+    private func record(_ event: MentionEvent?, run: UUID) {
         guard recovery.accepts(run) else { return }
         updateQuietMode(.mention)
+        guard let event else { return }
         recentMentions.insert(event, at: 0)
         if recentMentions.count > 5 { recentMentions.removeLast(recentMentions.count - 5) }
         highlight()

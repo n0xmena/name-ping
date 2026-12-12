@@ -62,6 +62,13 @@ public struct NameMatcher: Sendable {
     // MARK: Stateful
 
     public mutating func process(_ segment: TranscriptSegment, now: Date) -> MentionEvent? {
+        guard case let .alert(event) = occurrence(segment, now: now) else { return nil }
+        return event
+    }
+
+    enum Occurrence { case alert(MentionEvent), suppressed }
+
+    mutating func occurrence(_ segment: TranscriptSegment, now: Date) -> Occurrence? {
         var text = segment.text
         var candidate = match(in: text)
         if segment.isFinal {
@@ -111,16 +118,16 @@ public struct NameMatcher: Sendable {
         if handledRanges.count > 32 { handledRanges.removeFirst() }
 
         let key = Self.normalize(match.variant)
-        if let last = lastFiredAt[key], now.timeIntervalSince(last) < cooldown { return nil }
+        if let last = lastFiredAt[key], now.timeIntervalSince(last) < cooldown { return .suppressed }
         lastFiredAt[key] = now
 
         let heard = text[words[match.wordRange.lowerBound].startIndex..<words[match.wordRange.upperBound - 1].endIndex]
-        return MentionEvent(
+        return .alert(MentionEvent(
             matchedVariant: match.variant,
             snippet: Self.snippet(text, words: words, around: match.wordRange),
             at: now,
             heard: String(heard)
-        )
+        ))
     }
 
     // MARK: Pure
