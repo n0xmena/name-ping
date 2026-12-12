@@ -5,15 +5,17 @@ macOS menu-bar app that alerts you when someone says your name in a Zoom meeting
 ## Stack
 - Swift 6, SwiftPM only (no Xcode project; Command Line Tools are enough). macOS 14.2+.
 - `Sources/NamePingCore`: pure Swift, no UI. Data types, `Transcriber` protocol + `FakeTranscriber`, `NameMatcher`, `MentionPipeline`.
+- `Sources/NamePingSpeech`: speech engines. `AppleTranscriber` (SpeechAnalyzer, macOS 26, on-device), `WhisperTranscriber` (whisper.cpp prebuilt XCFramework via SwiftPM `binaryTarget`, multilingual `ggml-small`), `WhisperModel` (download + SHA-256), `SpeechEngineResolver` (falls back to Whisper when Apple can't handle a selected language).
 - `Sources/NamePing`: SwiftUI `MenuBarExtra` app, Core Audio process tap (`ZoomAudioTap`), notifications.
 - Tests use Swift Testing (`import Testing`); XCTest is not available without Xcode.
-- No real speech-to-text engine yet: the app wires in a placeholder in `AppModel.makeTranscriber()`.
 
 ## Commands
 - Build: `swift build`
 - Test: `scripts/test.sh` (= `swift test`, plus the Swift Testing framework paths SwiftPM misses when only the Command Line Tools are installed; plain `swift test` then fails with "no such module Testing")
-- App bundle (needed for notifications + audio-capture permission): `scripts/bundle.sh` → `build/NamePing.app`, then `open build/NamePing.app`
+- End-to-end speech check (offline after the one-time model download; synthesizes clips with `say`): `NAMEPING_E2E=1 scripts/test.sh --filter EndToEnd`
+- App bundle (needed for notifications + audio-capture permission; embeds whisper.framework): `scripts/bundle.sh` → `build/NamePing.app`, then `open build/NamePing.app`
 
 ## Rules
-- Privacy: audio and transcripts never leave the Mac or touch disk. Keep them in memory only; no logging of transcript text, no network calls.
+- Privacy: audio and transcripts never leave the Mac or touch disk. Keep them in memory only; no logging of transcript text. The only network access is the one-time Whisper model download (and Apple's own on-device speech asset install).
+- Never commit model files; the Whisper model lives in `~/Library/Application Support/NamePing/models`.
 - Keep `NamePingCore` free of AppKit/SwiftUI so it stays unit-testable.

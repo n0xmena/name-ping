@@ -1,13 +1,77 @@
 import Foundation
 
-/// The user's name and the variants (nicknames, spellings) to listen for.
+/// Which speech-to-text engine to run.
+public enum SpeechEngine: String, Codable, CaseIterable, Sendable {
+    case apple
+    case whisper
+
+    public var displayName: String {
+        switch self {
+        case .apple: "Apple Speech"
+        case .whisper: "Whisper"
+        }
+    }
+}
+
+/// Languages spoken in meetings.
+public enum Language: String, Codable, CaseIterable, Sendable {
+    case english = "en"
+    case hindi = "hi"
+    case bengali = "bn"
+
+    public var displayName: String {
+        switch self {
+        case .english: "English"
+        case .hindi: "Hindi"
+        case .bengali: "Bengali"
+        }
+    }
+
+    /// ISO 639-1 code, as whisper.cpp expects.
+    public var code: String { rawValue }
+
+    public var localeIdentifier: String {
+        switch self {
+        case .english: "en_US"
+        case .hindi: "hi_IN"
+        case .bengali: "bn_IN"
+        }
+    }
+}
+
+/// The user's name, the variants (nicknames, spellings, other scripts) to listen for,
+/// and the speech settings that go with them.
 public struct NameProfile: Codable, Equatable, Sendable {
     public var displayName: String
     public var variants: [String]
+    public var engine: SpeechEngine
+    public var languages: Set<Language>
 
-    public init(displayName: String, variants: [String] = []) {
+    public init(
+        displayName: String,
+        variants: [String] = [],
+        engine: SpeechEngine = .apple,
+        languages: Set<Language> = [.english]
+    ) {
         self.displayName = displayName
         self.variants = variants
+        self.engine = engine
+        self.languages = languages
+    }
+
+    /// Accepts profiles saved before engine/languages existed.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        displayName = try c.decode(String.self, forKey: .displayName)
+        variants = try c.decodeIfPresent([String].self, forKey: .variants) ?? []
+        engine = try c.decodeIfPresent(SpeechEngine.self, forKey: .engine) ?? .apple
+        let languages = try c.decodeIfPresent(Set<Language>.self, forKey: .languages) ?? []
+        self.languages = languages.isEmpty ? [.english] : languages
+    }
+
+    /// Selected languages in a stable order.
+    public var orderedLanguages: [Language] {
+        Language.allCases.filter(languages.contains)
     }
 
     /// Display name followed by variants, trimmed, empties and duplicates removed.

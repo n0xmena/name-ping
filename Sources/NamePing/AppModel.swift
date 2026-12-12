@@ -1,5 +1,6 @@
 import AppKit
 import NamePingCore
+import NamePingSpeech
 import Observation
 
 @MainActor
@@ -11,12 +12,23 @@ final class AppModel {
         case zoomNotRunning = "Zoom not running"
     }
 
+    enum ModelState: Equatable {
+        case notDownloaded
+        case downloading(Double)
+        case ready
+        case failed(String)
+    }
+
     static let zoomBundleID = "us.zoom.xos"
 
     var profile: NameProfile {
         didSet {
             profile.save(to: defaults)
-            applySettings()
+            if profile.engine != oldValue.engine || profile.languages != oldValue.languages {
+                speechSettingsChanged()
+            } else {
+                applySettings()
+            }
         }
     }
 
@@ -35,6 +47,10 @@ final class AppModel {
     private(set) var zoomRunning = false
     private(set) var recentMentions: [MentionEvent] = []
     private(set) var captureError: String?
+    /// The engine that runs for the current settings, after runtime checks.
+    private(set) var resolvedEngine: ResolvedEngine?
+    private(set) var modelState: ModelState = WhisperModel.isInstalled ? .ready : .notDownloaded
+    private(set) var preparingSpeech: String?
 
     var status: Status {
         if isPaused { return .paused }
@@ -47,6 +63,7 @@ final class AppModel {
     @ObservationIgnored private var tap: ZoomAudioTap?
     @ObservationIgnored private var listenTask: Task<Void, Never>?
     @ObservationIgnored private var retryTask: Task<Void, Never>?
+    @ObservationIgnored private var modelDownload: Task<URL, Error>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     init() {
@@ -65,6 +82,14 @@ final class AppModel {
                 MainActor.assumeIsolated { self?.refreshZoomState() }
             })
         }
+        // ggml's Metal backend aborts at exit if a whisper context is still alive.
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.stopListening() }
+            WhisperTranscriber.releaseAll()
+        })
+        refreshEngine()
         refreshZoomState()
     }
 
@@ -73,10 +98,32 @@ final class AppModel {
         reconcile()
     }
 
-    /// The speech-to-text engine is chosen in the next milestone; until then audio is drained and ignored.
-    private static func makeTranscriber() -> any Transcriber {
-        FakeTranscriber()
+    /// Downloads the Whisper model (if needed). Shared by first use and the Settings button.
+    @discardableResult
+    func downloadWhisperModel() async throws -> URL {
+        if let modelDownload { return try await modelDownload.value }
+        let task = Task { () throws -> URL in
+            try await WhisperModel.ensureInstalled { fraction in
+                Task { @MainActor [weak self] in
+                    if case .downloading = self?.modelState { self?.modelState = .downloading(fraction) }
+                }
+            }
+        }
+        modelDownload = task
+        if !WhisperModel.isInstalled { modelState = .downloading(0) }
+        defer { modelDownload = nil }
+        do {
+            let url = try await task.value
+            modelState = .ready
+            reconcile() // start listening if an earlier attempt was waiting on the model
+            return url
+        } catch {
+            modelState = .failed(error.localizedDescription)
+            throw error
+        }
     }
+
+    // MARK: Listening
 
     private func refreshZoomState() {
         zoomRunning = NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == Self.zoomBundleID }
@@ -86,6 +133,21 @@ final class AppModel {
     private func applySettings() {
         let (profile, cooldown, pipeline) = (profile, cooldown, pipeline)
         Task { await pipeline.update(profile: profile, cooldown: cooldown) }
+    }
+
+    private func speechSettingsChanged() {
+        applySettings()
+        refreshEngine()
+        stopListening()
+        reconcile()
+    }
+
+    private func refreshEngine() {
+        let (engine, languages) = (profile.engine, profile.orderedLanguages)
+        Task {
+            let resolved = await SpeechEngineResolver.resolve(engine, languages: languages)
+            if engine == profile.engine, languages == profile.orderedLanguages { resolvedEngine = resolved }
+        }
     }
 
     private func reconcile() {
@@ -100,29 +162,58 @@ final class AppModel {
     private func startListening() {
         retryTask?.cancel()
         retryTask = nil
-        let tap = ZoomAudioTap()
-        let audio: AsyncStream<AudioChunk>
-        do {
-            audio = try tap.start()
-        } catch {
-            captureError = error.localizedDescription
-            // Zoom may not have opened audio yet; try again shortly.
-            retryTask = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(5))
-                guard !Task.isCancelled else { return }
-                self?.retryTask = nil
-                self?.reconcile()
-            }
-            return
-        }
-        captureError = nil
-        self.tap = tap
-        let pipeline = pipeline
-        let transcriber = Self.makeTranscriber()
         listenTask = Task {
+            // A cancelled task has already been replaced; only clear our own slot.
+            guard let transcriber = await prepareTranscriber() else {
+                if !Task.isCancelled { listenTask = nil }
+                return
+            }
+            guard !Task.isCancelled else { return }
+            let tap = ZoomAudioTap()
+            let audio: AsyncStream<AudioChunk>
+            do {
+                audio = try tap.start()
+            } catch {
+                captureError = error.localizedDescription
+                listenTask = nil
+                scheduleRetry() // Zoom may not have opened audio yet.
+                return
+            }
+            captureError = nil
+            self.tap = tap
             await pipeline.run(transcriber: transcriber, audio: audio) { event in
                 await self.record(event)
             }
+        }
+    }
+
+    /// Resolves the engine, then installs what it needs (Apple assets or the Whisper model).
+    private func prepareTranscriber() async -> (any Transcriber)? {
+        let languages = profile.orderedLanguages
+        let resolved = await SpeechEngineResolver.resolve(profile.engine, languages: languages)
+        resolvedEngine = resolved
+        defer { preparingSpeech = nil }
+        do {
+            if resolved.engine == .apple, #available(macOS 26, *) {
+                preparingSpeech = "Preparing Apple Speech…"
+                for locale in resolved.appleLocales { try await AppleTranscriber.installAssets(for: locale) }
+                return AppleTranscriber(locales: resolved.appleLocales, hints: profile.allNames)
+            }
+            preparingSpeech = WhisperModel.isInstalled ? "Loading Whisper…" : "Downloading Whisper model…"
+            let model = try await downloadWhisperModel()
+            return WhisperTranscriber(modelURL: model, languages: languages)
+        } catch {
+            if !Task.isCancelled { captureError = "Speech engine: \(error.localizedDescription)" }
+            return nil
+        }
+    }
+
+    private func scheduleRetry() {
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            self?.retryTask = nil
+            self?.reconcile()
         }
     }
 

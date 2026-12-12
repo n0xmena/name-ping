@@ -2,8 +2,9 @@ import Foundation
 
 /// Finds the user's name in transcript text and decides when a mention should alert.
 ///
-/// - `match(in:)` is pure: case/diacritic-insensitive whole-word match of any variant,
-///   then a light fuzzy match (normalized edit distance) for mishearings.
+/// - `match(in:)` is pure: Unicode-normalized (NFKC, case/diacritic fold), whole-word match of any
+///   variant in any script (Latin, Devanagari, Bengali, …), then a light fuzzy match (normalized
+///   edit distance over Unicode scalars) for mishearings.
 /// - `process(_:now:)` adds dedupe (one alert per utterance, including partial → final
 ///   updates, identified by overlapping time ranges) and a cooldown window.
 public struct NameMatcher: Sendable {
@@ -18,7 +19,7 @@ public struct NameMatcher: Sendable {
     public var cooldown: TimeInterval
     /// Maximum edit distance divided by the longer string's length.
     public var fuzzyThreshold: Double
-    /// Variants shorter than this (in characters) only match exactly.
+    /// Variants shorter than this (in Unicode scalars) only match exactly.
     public var minFuzzyLength: Int
 
     private var variants: [(name: String, words: [String])] = []
@@ -81,12 +82,27 @@ public struct NameMatcher: Sendable {
         }
 
         for variant in variants {
-            let target = variant.words.joined(separator: " ")
+            let target = Array(variant.words.joined(separator: " ").unicodeScalars)
             let n = variant.words.count
             guard target.count >= minFuzzyLength, n <= words.count else { continue }
             for i in 0...(words.count - n) {
-                let candidate = words[i..<i + n].joined(separator: " ")
+                let candidate = Array(words[i..<i + n].joined(separator: " ").unicodeScalars)
                 if isMishearing(candidate, of: target) {
+                    return Match(variant: variant.name, wordRange: i..<i + n, isFuzzy: true)
+                }
+            }
+        }
+
+        // Engines often split an unfamiliar name into common words ("say Anton" for "Sayantan"):
+        // compare one extra adjacent word, joined without spaces. Only for longer names, so short
+        // ones can't be assembled from ordinary words ("say an" → "Sayan").
+        for variant in variants {
+            let target = Array(variant.words.joined().unicodeScalars)
+            let n = variant.words.count + 1
+            guard target.count >= minFuzzyLength, n <= words.count else { continue }
+            for i in 0...(words.count - n) {
+                let candidate = Array(words[i..<i + n].joined().unicodeScalars)
+                if candidate == target || isMishearing(candidate, of: target) {
                     return Match(variant: variant.name, wordRange: i..<i + n, isFuzzy: true)
                 }
             }
@@ -94,28 +110,41 @@ public struct NameMatcher: Sendable {
         return nil
     }
 
-    private func isMishearing(_ candidate: String, of target: String) -> Bool {
+    private func isMishearing(_ candidate: [Unicode.Scalar], of target: [Unicode.Scalar]) -> Bool {
         // A different word that contains the name ("Sayantani") is not a mishearing of it.
-        if candidate.contains(target) || target.contains(candidate) { return false }
+        if Self.contains(candidate, target) || Self.contains(target, candidate) { return false }
         let longest = max(candidate.count, target.count)
         guard abs(candidate.count - target.count) <= Int(Double(longest) * fuzzyThreshold) else { return false }
-        let distance = Self.editDistance(Array(candidate), Array(target))
+        let distance = Self.editDistance(candidate, target)
         return Double(distance) / Double(longest) <= fuzzyThreshold
     }
 
     // MARK: Helpers
 
+    /// NFKC, case/diacritic/width fold, and virama removal. Speech engines write the same Indic name
+    /// with a conjunct or an anusvara (सायन्तन / सायंतन); dropping the virama brings those within one edit.
     public static func normalize(_ s: String) -> String {
-        s.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        let folded = s.precomposedStringWithCompatibilityMapping
+            .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
             .lowercased()
+        var scalars = String.UnicodeScalarView()
+        scalars.append(contentsOf: folded.unicodeScalars.filter { !viramas.contains($0) })
+        return String(scalars)
     }
+
+    private static let viramas: Set<Unicode.Scalar> = ["\u{094D}", "\u{09CD}"] // Devanagari, Bengali
 
     /// Words as runs of letters/digits; punctuation and apostrophes split words.
     static func words(in text: String) -> [Substring] {
         text.split { !($0.isLetter || $0.isNumber) }
     }
 
-    static func editDistance(_ a: [Character], _ b: [Character]) -> Int {
+    static func contains<T: Equatable>(_ haystack: [T], _ needle: [T]) -> Bool {
+        guard !needle.isEmpty, needle.count <= haystack.count else { return needle.isEmpty }
+        return (0...(haystack.count - needle.count)).contains { haystack[$0..<$0 + needle.count].elementsEqual(needle) }
+    }
+
+    static func editDistance<T: Equatable>(_ a: [T], _ b: [T]) -> Int {
         if a.isEmpty { return b.count }
         if b.isEmpty { return a.count }
         var previous = Array(0...b.count)

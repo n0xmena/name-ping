@@ -52,6 +52,17 @@ private func seg(_ text: String, _ start: TimeInterval, _ end: TimeInterval, fin
         #expect(short.match(in: "what did you say") != nil)
     }
 
+    @Test func nameSplitIntoTwoWords() throws {
+        // Apple Speech heard "Sayantan" as "say Anton" in the end-to-end check.
+        let m = try #require(matcher.match(in: "Hey, say Anton, can you share your screen?"))
+        #expect(m.variant == "Sayantan")
+        #expect(m.wordRange == 1..<3)
+        #expect(matcher.match(in: "hey saya ntan") != nil)
+        // Short names are never assembled from ordinary words.
+        #expect(matcher.match(in: "I'd say an hour") == nil)
+        #expect(matcher.match(in: "say and then") == nil)
+    }
+
     @Test func shortNamesDoNotFuzzyMatch() {
         let m = NameMatcher(profile: NameProfile(displayName: "Ann"))
         #expect(m.match(in: "planning with Anna") == nil)
@@ -138,4 +149,61 @@ private final class Harness {
     }
     func process(_ segment: TranscriptSegment, now: Date) -> MentionEvent? { matcher.process(segment, now: now) }
     func update(profile: NameProfile) { matcher.update(profile: profile) }
+}
+
+@Suite struct MultiScriptTests {
+    let matcher = NameMatcher(profile: NameProfile(
+        displayName: "Sayantan", variants: ["सायन्तन", "সায়ন্তন"], languages: [.english, .hindi, .bengali]
+    ))
+
+    @Test func devanagariVariant() throws {
+        let m = try #require(matcher.match(in: "सायन्तन, क्या आप अपनी स्क्रीन शेयर कर सकते हैं?"))
+        #expect(m.variant == "सायन्तन")
+        #expect(!m.isFuzzy)
+    }
+
+    @Test func devanagariAnusvaraSpellingMatchesFuzzily() throws {
+        // Same name written with an anusvara instead of the न्त conjunct.
+        let m = try #require(matcher.match(in: "सायंतन क्या आप सुन रहे हैं"))
+        #expect(m.variant == "सायन्तन")
+    }
+
+    @Test func bengaliVariantInEitherNuktaForm() {
+        // Precomposed য় (U+09DF) vs য + nukta: NFKC makes them equal.
+        #expect(matcher.match(in: "সায়ন্তন, তুমি কি শুনতে পাচ্ছ?")?.variant == "সায়ন্তন")
+        #expect(matcher.match(in: "সা\u{09DF}ন্তন, তুমি কি শুনতে পাচ্ছ?")?.variant == "সায়ন্তন")
+    }
+
+    @Test func noFalseHitsInIndicText() {
+        #expect(matcher.match(in: "चलिए अगले विषय पर चलते हैं।") == nil)
+        #expect(matcher.match(in: "চলো পরের বিষয়ে যাই।") == nil)
+        // A longer word that contains the name is a different word.
+        #expect(matcher.match(in: "सायन्तनी आज नहीं आई") == nil)
+    }
+
+    @Test func compatibilityFormsNormalize() {
+        let m = NameMatcher(profile: NameProfile(displayName: "Sayantan"))
+        #expect(m.match(in: "ＳＡＹＡＮＴＡＮ there?")?.variant == "Sayantan") // fullwidth
+    }
+}
+
+@Suite struct SpeechSettingsTests {
+    @Test func defaults() {
+        let p = NameProfile(displayName: "A")
+        #expect(p.engine == .apple)
+        #expect(p.languages == [.english])
+    }
+
+    @Test func decodesMilestoneOneProfile() throws {
+        let json = #"{"displayName":"Sayantan","variants":["Sayan"]}"#
+        let p = try JSONDecoder().decode(NameProfile.self, from: Data(json.utf8))
+        #expect(p == NameProfile(displayName: "Sayantan", variants: ["Sayan"]))
+    }
+
+    @Test func roundTripsEngineAndLanguages() throws {
+        let p = NameProfile(displayName: "S", engine: .whisper, languages: [.hindi, .bengali])
+        let decoded = try JSONDecoder().decode(NameProfile.self, from: JSONEncoder().encode(p))
+        #expect(decoded == p)
+        #expect(decoded.orderedLanguages == [.hindi, .bengali])
+    }
 }

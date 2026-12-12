@@ -5,12 +5,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 swift build -c release
-BIN="$(swift build -c release --show-bin-path)/NamePing"
+BIN_DIR="$(swift build -c release --show-bin-path)"
 APP="build/NamePing.app"
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/NamePing"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
+cp "$BIN_DIR/NamePing" "$APP/Contents/MacOS/NamePing"
+# whisper.cpp ships as a dynamic framework; embed it and let the binary find it there.
+cp -R "$BIN_DIR/whisper.framework" "$APP/Contents/Frameworks/"
+install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/NamePing"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -42,5 +45,6 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
+codesign --force --sign - "$APP/Contents/Frameworks/whisper.framework"
 codesign --force --sign - "$APP"
 echo "Built $APP"
