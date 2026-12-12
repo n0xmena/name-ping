@@ -12,6 +12,15 @@ final class AppModel {
         case downloading(Double)
         case ready
         case failed
+        case cancelled
+
+        func allowsPreparation(for engine: SpeechEngine) -> Bool {
+            engine == .apple || (self != .cancelled && self != .failed)
+        }
+
+        mutating func retry() {
+            if self == .cancelled || self == .failed { self = .notDownloaded }
+        }
     }
 
     /// The menu's status row (Design/spec.md §3).
@@ -76,6 +85,7 @@ final class AppModel {
     @ObservationIgnored private var healthTask: Task<Void, Never>?
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var highlightTask: Task<Void, Never>?
+    @ObservationIgnored private var downloadID = UUID()
     @ObservationIgnored private var modelDownload: Task<URL, Error>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private lazy var settingsWindow = SettingsWindowController(model: self)
@@ -159,6 +169,9 @@ final class AppModel {
             case let .downloading(fraction):
                 return StatusLine(title: "Getting ready…", detail: "Downloading Whisper · \(Int(fraction * 100))%",
                                   toggleOn: true, toggleEnabled: false)
+            case .cancelled:
+                return StatusLine(title: "Whisper download cancelled", detail: "Try again",
+                                  detailAction: { [weak self] in self?.retryWhisper() }, toggleOn: true, toggleEnabled: true)
             case .failed:
                 return StatusLine(title: "Can't start Whisper", detail: "Download failed. Try again in Settings…", isProblem: true,
                                   detailAction: { [weak self] in self?.showSettings() }, toggleOn: true, toggleEnabled: true)
@@ -206,15 +219,23 @@ final class AppModel {
 
     /// Selecting Whisper starts the model download right away.
     func selectEngine(_ engine: SpeechEngine) {
+        if engine == .whisper { modelState.retry() }
         profile.engine = engine
         if engine == .whisper, modelState != .ready { Task { try? await downloadWhisperModel() } }
     }
 
+    func retryWhisper() {
+        modelState.retry()
+        Task { try? await downloadWhisperModel() }
+    }
+
     func cancelWhisperDownload() {
+        downloadID = UUID()
         modelDownload?.cancel()
         modelDownload = nil
-        modelState = .notDownloaded
-        profile.engine = .apple
+        modelState = .cancelled
+        stopListening()
+        reconcile()
     }
 
     func requestAudioPermission() async {
@@ -229,11 +250,14 @@ final class AppModel {
     /// Downloads the Whisper model if needed. Shared by first use, onboarding and Settings.
     @discardableResult
     func downloadWhisperModel() async throws -> URL {
+        guard !Task.isCancelled, modelState.allowsPreparation(for: .whisper) else { throw CancellationError() }
         if let modelDownload { return try await modelDownload.value }
+        let id = UUID()
+        downloadID = id
         let task = Task { () throws -> URL in
             try await WhisperModel.ensureInstalled { fraction in
                 Task { @MainActor [weak self] in
-                    if case .downloading = self?.modelState { self?.modelState = .downloading(fraction) }
+                    if self?.downloadID == id, case .downloading = self?.modelState { self?.modelState = .downloading(fraction) }
                 }
             }
         }
@@ -241,7 +265,8 @@ final class AppModel {
         if !WhisperModel.isInstalled { modelState = .downloading(0) }
         do {
             let url = try await task.value
-            if modelDownload == task { modelDownload = nil }
+            guard modelDownload == task else { throw CancellationError() }
+            modelDownload = nil
             modelState = .ready
             reconcile() // start listening if an earlier attempt was waiting on the model
             return url
@@ -311,9 +336,10 @@ final class AppModel {
     private func startListening() {
         retryTask?.cancel()
         retryTask = nil
+        let id = recovery.begin()
         listenTask = Task {
             // A cancelled task has already been replaced; only clear our own slot.
-            guard let transcriber = await prepareTranscriber() else {
+            guard let transcriber = await prepareTranscriber(run: id) else {
                 if !Task.isCancelled { listenTask = nil }
                 return
             }
@@ -343,7 +369,6 @@ final class AppModel {
                     }
                 }
             }
-            let id = recovery.begin()
             let failure: SpeechFailure
             do {
                 try await pipeline.run(transcriber: transcriber, audio: audio) { event in
@@ -358,10 +383,12 @@ final class AppModel {
     }
 
     /// Resolves the engine, then installs what it needs (Apple assets or the Whisper model).
-    private func prepareTranscriber() async -> (any Transcriber)? {
+    private func prepareTranscriber(run: UUID) async -> (any Transcriber)? {
         let languages = profile.orderedLanguages
         let resolved = await SpeechEngineResolver.resolve(profile.engine, languages: languages)
+        guard !Task.isCancelled, recovery.current == run else { return nil }
         resolvedEngine = resolved
+        guard modelState.allowsPreparation(for: resolved.engine) else { return nil }
         do {
             if resolved.engine == .apple, #available(macOS 26, *) {
                 for locale in resolved.appleLocales { try await AppleTranscriber.installAssets(for: locale) }

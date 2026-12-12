@@ -443,10 +443,12 @@ struct WhisperDownloadStatus: View {
             .padding(.top, Space.s2)
         case .ready where model.profile.engine == .whisper:
             Text("✓ Downloaded").font(.subheadline).foregroundStyle(Color.statusOK).padding(.top, Space.s2)
+        case .cancelled:
+            Button("Try again") { model.retryWhisper() }.buttonStyle(.link)
         case .failed:
             HStack(spacing: 0) {
                 Text("Download failed. Check your connection. · ")
-                Button("Try again") { model.selectEngine(.whisper) }.buttonStyle(.link)
+                Button("Try again") { model.retryWhisper() }.buttonStyle(.link)
             }
             .font(.subheadline)
             .foregroundStyle(Color.statusProblem)
