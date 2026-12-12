@@ -170,16 +170,34 @@ public struct NameMatcher: Sendable {
 
     // MARK: Helpers
 
-    /// NFKC, case/diacritic/width fold, and virama removal. Speech engines write the same Indic name
-    /// with a conjunct or an anusvara (प्रियङ्का / प्रियंका); dropping the virama brings those within one edit.
+    /// Canonicalize Indic conjuncts before folding away viramas and diacritics.
     public static func normalize(_ s: String) -> String {
-        let folded = s.precomposedStringWithCompatibilityMapping
-            .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        let source = s.precomposedStringWithCompatibilityMapping.unicodeScalars
+        var letters: [Unicode.Scalar] = []
+        for scalar in source {
+            if scalar == "\u{200C}" || scalar == "\u{200D}",
+               let previous = letters.last, viramas.contains(previous) { continue }
+            letters.append(scalar)
+        }
+        var result = String.UnicodeScalarView()
+        for (i, scalar) in letters.enumerated() where !viramas.contains(scalar) {
+            if i + 2 < letters.count, let group = nasals[scalar],
+               letters[i + 1] == group.virama, group.stops.unicodeScalars.contains(letters[i + 2]) {
+                result.append(group.anusvara)
+            } else {
+                result.append(scalar)
+            }
+        }
+        return String(result).folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
             .lowercased()
-        var scalars = String.UnicodeScalarView()
-        scalars.append(contentsOf: folded.unicodeScalars.filter { !viramas.contains($0) })
-        return String(scalars)
     }
+
+    private static let nasals: [Unicode.Scalar: (virama: Unicode.Scalar, stops: String, anusvara: Unicode.Scalar)] = [
+        "ङ": ("\u{094D}", "कखगघ", "ं"), "ञ": ("\u{094D}", "चछजझ", "ं"), "ण": ("\u{094D}", "टठडढ", "ं"),
+        "न": ("\u{094D}", "तथदध", "ं"), "म": ("\u{094D}", "पफबभ", "ं"),
+        "ঙ": ("\u{09CD}", "কখগঘ", "ং"), "ঞ": ("\u{09CD}", "চছজঝ", "ং"), "ণ": ("\u{09CD}", "টঠডঢ", "ং"),
+        "ন": ("\u{09CD}", "তথদধ", "ং"), "ম": ("\u{09CD}", "পফবভ", "ং"),
+    ]
 
     private static let viramas: Set<Unicode.Scalar> = ["\u{094D}", "\u{09CD}"] // Devanagari, Bengali
 

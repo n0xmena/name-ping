@@ -177,11 +177,11 @@ private final class Harness {
         #expect(matcher.match(in: "অনন্যা, তুমি কি শুনতে পাচ্ছ?")?.variant == "অনন্যা")
     }
 
-    @Test func devanagariAnusvaraSpellingMatchesFuzzily() throws {
+    @Test func devanagariAnusvaraSpellingMatchesExactly() throws {
         // Same name written with an anusvara instead of the ङ्क conjunct.
         let m = try #require(priyanka.match(in: "प्रियंका क्या आप सुन रहे हैं"))
         #expect(m.variant == "प्रियङ्का")
-        #expect(m.isFuzzy)
+        #expect(!m.isFuzzy)
     }
 
     @Test func bengaliVariantInEitherNuktaForm() {
@@ -301,4 +301,15 @@ private final class InMemoryDefaults: UserDefaults, @unchecked Sendable {
     let matcher = NameMatcher(profile: profile)
     #expect(matcher.match(in: "an Anya")?.variant == "Ananya")
     #expect(matcher.match(in: "ananyo")?.isFuzzy == true)
+}
+
+@Test func indicJoinControlsAndHomorganicNasals() {
+    for (name, spelling) in [("अनन्या", "अनन्\u{200D}या"), ("অনন্যা", "অনন্\u{200C}যা"),
+                             ("अंकित", "अङ्कित"), ("অঙ্কিত", "অংকিত")] {
+        let matcher = NameMatcher(profile: NameProfile(displayName: name))
+        #expect(matcher.match(in: spelling)?.isFuzzy == false)
+    }
+    for (name, other) in [("अंकित", "अंकुट"), ("अंकित", "अन्कित"), ("অঙ্কিত", "অংকুত"), ("অঙ্কিত", "অন্কিত")] {
+        #expect(NameMatcher(profile: NameProfile(displayName: name)).match(in: other) == nil)
+    }
 }
