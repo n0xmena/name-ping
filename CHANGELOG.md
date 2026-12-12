@@ -30,7 +30,7 @@
 ### Known limitations
 
 - Whisper missed the Bengali name in both the fixed-language and automatic-language speech checks. English and Hindi passed.
-- The Intel build ran under Rosetta. Some Whisper clips took longer to process than their playback time. Performance on an Intel Mac remains unverified.
+- Whisper’s x86_64 build is untested on Intel Macs. In tests under Rosetta on Apple Silicon, some clips took longer to process than their playback time.
 
 ## [0.1.0]
 
