@@ -12,7 +12,7 @@ public enum WhisperModel {
     /// Size as shown to people (decimal MB, like Finder).
     public static let displayMegabytes = Int((Double(byteCount) / 1_000_000).rounded())
 
-    public enum DownloadError: LocalizedError {
+    public enum DownloadError: LocalizedError, Equatable {
         case httpStatus(Int)
         case checksumMismatch
 
@@ -31,6 +31,8 @@ public enum WhisperModel {
 
     public static var localURL: URL { directory.appending(path: fileName) }
 
+    private static let store = ModelStore(target: localURL, digest: sha256)
+
     /// The file only appears at `localURL` after its checksum matched.
     public static var isInstalled: Bool {
         FileManager.default.fileExists(atPath: localURL.path)
@@ -40,16 +42,7 @@ public enum WhisperModel {
     /// `progress` reports 0...1 for the download.
     public static func ensureInstalled(progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> URL {
         if isInstalled { return localURL }
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let partial = directory.appending(path: fileName + ".download")
-        try? FileManager.default.removeItem(at: partial)
-        defer { try? FileManager.default.removeItem(at: partial) }
-
-        try await download(to: partial, progress: progress)
-        guard try sha256Hex(of: partial) == sha256 else { throw DownloadError.checksumMismatch }
-        try? FileManager.default.removeItem(at: localURL)
-        try FileManager.default.moveItem(at: partial, to: localURL)
-        return localURL
+        return try await store.install { try await download(to: $0, progress: progress) }
     }
 
     static func sha256Hex(of url: URL) throws -> String {

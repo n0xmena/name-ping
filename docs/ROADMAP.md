@@ -34,7 +34,7 @@ Flow: Astra fixes in its own T3 worktree -> fresh read-only Astra review -> CHAN
 - [x] 20. Bounded memory per Apple speech language.
 - [x] 21. Safe quit while the Whisper model is loading.
 - [x] 22. Ignore late events from a stopped session.
-- [ ] 23. Safe model download when retried or run twice.
+- [x] 23. Safe model download when retried or run twice.
 - [ ] 24. Verify the installed model file, offer repair.
 - [ ] 25. DMG runs on Intel and Apple Silicon Macs.
 
