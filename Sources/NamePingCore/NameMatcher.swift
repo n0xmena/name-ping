@@ -24,6 +24,7 @@ public struct NameMatcher: Sendable {
 
     private var variants: [(name: String, words: [String])] = []
     private var lastFiredAt: Date?
+    private var tails: [String: (text: String, end: TimeInterval)] = [:]
     private var handledRanges: [ClosedRange<TimeInterval>] = []
 
     public init(
@@ -48,12 +49,34 @@ public struct NameMatcher: Sendable {
     // A new transcriber starts at sample zero. The wall-clock cooldown remains valid.
     mutating func beginSession() {
         handledRanges.removeAll()
+        tails.removeAll()
     }
 
     // MARK: Stateful
 
     public mutating func process(_ segment: TranscriptSegment, now: Date) -> MentionEvent? {
-        guard let match = match(in: segment.text) else { return nil }
+        var text = segment.text
+        var candidate = match(in: text)
+        if segment.isFinal {
+            let prior = tails[segment.lane]
+            let words = Self.words(in: text)
+            let limit = min(6, variants.map { $0.words.count }.max() ?? 1)
+            if let first = words.suffix(limit).first {
+                tails[segment.lane] = (String(text[first.startIndex...]), segment.end)
+            } else {
+                tails[segment.lane] = nil
+            }
+            if candidate == nil, let prior, (0...0.5).contains(segment.start - prior.end) {
+                let joined = prior.text + " " + text
+                let boundary = Self.words(in: prior.text).count
+                if let cross = match(in: joined), cross.wordRange.lowerBound < boundary,
+                   cross.wordRange.upperBound > boundary {
+                    text = joined
+                    candidate = cross
+                }
+            }
+        }
+        guard let match = candidate else { return nil }
 
         let range = segment.start...max(segment.start, segment.end)
         let alreadyHandled = handledRanges.contains { Self.overlaps($0, range) }
@@ -64,11 +87,11 @@ public struct NameMatcher: Sendable {
         if let last = lastFiredAt, now.timeIntervalSince(last) < cooldown { return nil }
         lastFiredAt = now
 
-        let words = Self.words(in: segment.text)
-        let heard = segment.text[words[match.wordRange.lowerBound].startIndex..<words[match.wordRange.upperBound - 1].endIndex]
+        let words = Self.words(in: text)
+        let heard = text[words[match.wordRange.lowerBound].startIndex..<words[match.wordRange.upperBound - 1].endIndex]
         return MentionEvent(
             matchedVariant: match.variant,
-            snippet: Self.snippet(segment.text, words: words, around: match.wordRange),
+            snippet: Self.snippet(text, words: words, around: match.wordRange),
             at: now,
             heard: String(heard)
         )

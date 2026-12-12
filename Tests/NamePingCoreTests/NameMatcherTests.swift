@@ -234,3 +234,21 @@ private final class InMemoryDefaults: UserDefaults, @unchecked Sendable {
     override func set(_ value: Any?, forKey key: String) { values[key] = value }
     override func removeObject(forKey key: String) { values[key] = nil }
 }
+
+@Test func splitNamesRequireContiguousFinalsInOneLane() {
+    for (name, left, right, heard) in [("Mary Ann", "please ask Mary", "Ann to join", "Mary Ann"),
+                                       ("Ananya", "please ask an", "Anya to join", "an Anya")] {
+        for (start, lane, expected) in [(1.0, "en", true), (4.0, "en", false), (0.5, "en", false), (1.0, "hi", false)] {
+            let m = Harness(NameMatcher(profile: NameProfile(displayName: name), cooldown: 0))
+            var first = seg(left, 0, 1)
+            first.lane = "en"
+            var second = seg(right, start, start + 1)
+            second.lane = lane
+            #expect(m.process(first, now: t0) == nil)
+            #expect(m.process(second, now: t0 + 1)?.heard == (expected ? heard : nil))
+            #expect(m.process(second, now: t0 + 2) == nil)
+            m.matcher.beginSession()
+            #expect(m.process(second, now: t0 + 3) == nil)
+        }
+    }
+}

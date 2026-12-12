@@ -155,7 +155,7 @@ struct AppleLane: Sendable {
         }, results: { output in
             for try await result in module.results {
                 output.yield(TranscriptSegment(text: String(result.text.characters),
-                    start: result.range.start.seconds, end: result.range.end.seconds, isFinal: result.isFinal))
+                    start: result.range.start.seconds, end: result.range.end.seconds, isFinal: result.isFinal, lane: locale.identifier))
             }
         }, finish: { cancel in
             input.finish()

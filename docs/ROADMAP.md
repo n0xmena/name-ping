@@ -22,7 +22,7 @@ Flow: Astra fixes in its own T3 worktree -> fresh read-only Astra review -> CHAN
 - [x] 10. Keep the real-time audio path light (no locks or allocations).
 
 ### Medium
-- [ ] 11. Catch names split across two transcript pieces.
+- [x] 11. Catch names split across two transcript pieces.
 - [ ] 12. Overlapping transcript windows no longer block later mentions.
 - [ ] 13. Cooldown per name variant, as in the design spec.
 - [ ] 14. Wait for a stable word before alerting (no "Ann" from "Anna").
