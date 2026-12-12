@@ -14,6 +14,7 @@ struct LaunchOptions {
     let openMenu: Bool
     let demoMentions: Bool
     let snapshotPath: String?
+    var allowsLiveCapture: Bool { snapshotPath == nil && !demoMentions }
 
     init(arguments: UserDefaults = .standard) {
         if let suite = arguments.string(forKey: "NPDefaultsSuite"), let custom = UserDefaults(suiteName: suite) {
@@ -23,8 +24,8 @@ struct LaunchOptions {
         }
         onboardingPage = min(4, max(1, arguments.integer(forKey: "NPOnboardingPage"))) - 1
         openMenu = arguments.bool(forKey: "NPOpenMenu")
-        demoMentions = arguments.bool(forKey: "NPDemoMentions")
         snapshotPath = arguments.string(forKey: "NPSnapshot")
+        demoMentions = arguments.bool(forKey: "NPDemoMentions") || (openMenu && snapshotPath != nil)
     }
 }
 

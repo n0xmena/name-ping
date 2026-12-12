@@ -341,7 +341,7 @@ final class AppModel {
 
     private func reconcile() {
         let shouldListen = onboardingDone && !isPaused && zoomRunning && audioPermission != .denied
-            && !launchOptions.demoMentions
+            && launchOptions.allowsLiveCapture
         guard shouldListen else { stopListening(); return }
         guard recovery.canStart else { return }
         do {

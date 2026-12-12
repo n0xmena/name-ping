@@ -10,13 +10,7 @@ APP="build/NamePing.app"
 OUT="$PWD/Design/verify"
 SUITE="dev.nameping.verify.$$"
 
-quit_app() {
-    osascript -e 'tell application id "dev.nameping.app" to quit' >/dev/null 2>&1 || true
-    for _ in $(seq 40); do pgrep -x NamePing >/dev/null || return 0; /bin/sleep 0.25; done
-    pkill -x NamePing || true
-}
 cleanup() {
-    quit_app # first, so the app can't write the suite back after it's deleted
     defaults delete "$SUITE" >/dev/null 2>&1 || true
     rm -f "$HOME/Library/Preferences/$SUITE.plist"
 }
@@ -26,9 +20,8 @@ mkdir -p "$OUT"
 # snap <file> <launch args...>: launch, let the app render its window to <file>, wait for it to quit.
 snap() {
     local file="$OUT/$1"; shift
-    quit_app
     rm -f "$file"
-    open -W "$APP" --args -NPDefaultsSuite "$SUITE" -NPSnapshot "$file" "$@"
+    open -n -W "$APP" --args -NPDefaultsSuite "$SUITE" -NPSnapshot "$file" "$@"
     [[ -s "$file" ]] || { echo "error: no snapshot for $file" >&2; return 1; }
     echo "${file#"$PWD"/}"
 }

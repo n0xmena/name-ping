@@ -39,7 +39,7 @@ Flow: Astra fixes in its own T3 worktree -> fresh read-only Astra review -> CHAN
 - [x] 25. DMG runs on Intel and Apple Silicon Macs.
 
 ### Low
-- [ ] 26. Screenshot mode can never capture real speech.
+- [x] 26. Screenshot mode can never capture real speech.
 - [ ] 27. Download cancel race.
 - [ ] 28. Simplify engine/language selection.
 
