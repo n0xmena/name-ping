@@ -35,7 +35,8 @@ private actor Recorder {
 
         let events = await recorder.events
         #expect(events.map(\.matchedVariant) == ["Sayan", "Sayantan"])
-        #expect(events.map(\.snippet) == ["okay so sayan", "sayanton are you there"])
+        #expect(events.map(\.snippet) == ["…okay so sayan…", "…sayanton are you there…"])
+        #expect(events.map(\.heard) == ["sayan", "sayanton"])
         #expect(events.map(\.at) == [t0, t0 + 60])
         #expect(transcriber.chunksReceived == 3)
     }

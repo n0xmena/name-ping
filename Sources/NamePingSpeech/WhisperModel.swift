@@ -9,6 +9,8 @@ public enum WhisperModel {
     public static let remoteURL = URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin")!
     public static let sha256 = "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"
     public static let byteCount: Int64 = 487_601_967
+    /// Size as shown to people (decimal MB, like Finder).
+    public static let displayMegabytes = Int((Double(byteCount) / 1_000_000).rounded())
 
     public enum DownloadError: LocalizedError {
         case httpStatus(Int)

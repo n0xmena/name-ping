@@ -60,10 +60,12 @@ public struct NameMatcher: Sendable {
         lastFiredAt = now
 
         let words = Self.words(in: segment.text)
+        let heard = segment.text[words[match.wordRange.lowerBound].startIndex..<words[match.wordRange.upperBound - 1].endIndex]
         return MentionEvent(
             matchedVariant: match.variant,
-            snippet: Self.snippet(words: words, around: match.wordRange),
-            at: now
+            snippet: Self.snippet(segment.text, words: words, around: match.wordRange),
+            at: now,
+            heard: String(heard)
         )
     }
 
@@ -160,13 +162,12 @@ public struct NameMatcher: Sendable {
         return previous[b.count]
     }
 
-    static func snippet(words: [Substring], around range: Range<Int>, context: Int = 5) -> String {
-        let lower = max(0, range.lowerBound - context)
-        let upper = min(words.count, range.upperBound + context)
-        var text = words[lower..<upper].joined(separator: " ")
-        if lower > 0 { text = "…" + text }
-        if upper < words.count { text += "…" }
-        return text
+    /// About 6 words before and 4 after the match, cut from the original text (punctuation kept),
+    /// always wrapped in "…".
+    static func snippet(_ text: String, words: [Substring], around range: Range<Int>, before: Int = 6, after: Int = 4) -> String {
+        let lower = max(0, range.lowerBound - before)
+        let upper = min(words.count, range.upperBound + after)
+        return "…" + text[words[lower].startIndex..<words[upper - 1].endIndex] + "…"
     }
 
     private static func overlaps(_ a: ClosedRange<TimeInterval>, _ b: ClosedRange<TimeInterval>) -> Bool {

@@ -96,7 +96,7 @@ public final class WhisperTranscriber: Transcriber, @unchecked Sendable {
         WhisperContext.freeAll()
     }
 
-    static func rms(_ samples: [Float]) -> Float {
+    public static func rms(_ samples: [Float]) -> Float {
         guard !samples.isEmpty else { return 0 }
         return (samples.reduce(0) { $0 + $1 * $1 } / Float(samples.count)).squareRoot()
     }

@@ -15,6 +15,20 @@ cp "$BIN_DIR/NamePing" "$APP/Contents/MacOS/NamePing"
 cp -R "$BIN_DIR/whisper.framework" "$APP/Contents/Frameworks/"
 install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/NamePing"
 
+# App icon: render Design/assets/app-icon-1024.svg with Quick Look, scale with sips, pack with iconutil.
+ICON_TMP="$(mktemp -d)"
+trap 'rm -rf "$ICON_TMP"' EXIT
+qlmanage -t -s 1024 -o "$ICON_TMP" Design/assets/app-icon-1024.svg >/dev/null 2>&1
+ICON_SRC="$ICON_TMP/app-icon-1024.svg.png"
+[[ -f "$ICON_SRC" ]] || { echo "error: qlmanage could not render the app icon" >&2; exit 1; }
+ICONSET="$ICON_TMP/AppIcon.iconset"
+mkdir "$ICONSET"
+for size in 16 32 128 256 512; do
+    sips -z "$size" "$size" "$ICON_SRC" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
+    sips -z "$((size * 2))" "$((size * 2))" "$ICON_SRC" --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -26,6 +40,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>NamePing</string>
     <key>CFBundleDisplayName</key>
     <string>NamePing</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleExecutable</key>
     <string>NamePing</string>
     <key>CFBundlePackageType</key>

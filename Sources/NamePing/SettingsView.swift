@@ -1,107 +1,69 @@
-import NamePingCore
-import NamePingSpeech
+import AppKit
 import SwiftUI
+
+/// Settings (Design/spec.md §3): two tabs re-using the onboarding content. Changes save instantly.
+/// Hosted in a plain NSWindow so it opens reliably from a menu-bar-only app.
+@MainActor
+final class SettingsWindowController {
+    private unowned let model: AppModel
+    private var window: NSWindow?
+
+    init(model: AppModel) { self.model = model }
+
+    func show() {
+        if window == nil {
+            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
+            window.title = "NamePing Settings"
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            self.window = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+}
 
 struct SettingsView: View {
     @Bindable var model: AppModel
 
     var body: some View {
-        Form {
-            Section("Your name") {
-                TextField("Name", text: $model.profile.displayName)
-            }
+        TabView {
+            NameFields(model: model)
+                .padding(Space.s6)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .tabItem { Label("Name", systemImage: "person.text.rectangle") }
 
-            Section {
-                ForEach(model.profile.variants.indices, id: \.self) { index in
-                    HStack {
-                        TextField("Variant", text: variant(at: index))
-                        Button {
-                            model.profile.variants.remove(at: index)
-                        } label: {
-                            Image(systemName: "minus.circle")
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Remove variant")
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.s4) {
+                    ListeningFields(model: model)
+                    VStack(alignment: .leading, spacing: Space.s2) {
+                        Text("Permissions").font(.headline)
+                        PermissionRows(model: model)
                     }
+                    VStack(alignment: .leading, spacing: Space.s2) {
+                        Text("Alerts").font(.headline)
+                        GroupedBox {
+                            VStack(alignment: .leading, spacing: Space.s2) {
+                                Stepper(value: $model.cooldown, in: 0...300, step: 5) {
+                                    Text("Quiet period after an alert: \(Int(model.cooldown)) s")
+                                }
+                                Toggle("Play sound", isOn: $model.soundEnabled)
+                            }
+                            .padding(Space.s3)
+                        }
+                    }
+                    Toggle("Open NamePing at login", isOn: Binding(
+                        get: { model.openAtLogin },
+                        set: { model.setOpenAtLogin($0) }
+                    ))
+                    .toggleStyle(.checkbox)
+                    PrivacyNote()
                 }
-                Button("Add variant") { model.profile.variants.append("") }
-            } header: {
-                Text("Variants")
-            } footer: {
-                Text("Nicknames, spellings and other scripts people use, e.g. a short form, सायन्तन or সায়ন্তন.")
+                .padding(Space.s6)
             }
-
-            Section("Speech") {
-                Picker("Engine", selection: $model.profile.engine) {
-                    ForEach(SpeechEngine.allCases, id: \.self) { Text($0.displayName).tag($0) }
-                }
-                ForEach(Language.allCases, id: \.self) { language in
-                    Toggle(language.displayName, isOn: languageBinding(language))
-                }
-                if let reason = model.resolvedEngine?.fallbackReason {
-                    Label(reason, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
-                }
-                if model.resolvedEngine?.engine == .whisper {
-                    whisperModelStatus
-                }
-            }
-
-            Section("Alerts") {
-                Stepper(value: $model.cooldown, in: 0...300, step: 5) {
-                    Text("Cooldown: \(Int(model.cooldown)) s")
-                }
-                Toggle("Play sound", isOn: $model.soundEnabled)
-            }
+            .tabItem { Label("Listening", systemImage: "waveform") }
         }
-        .formStyle(.grouped)
-        .frame(width: 380)
-        .frame(minHeight: 560)
-    }
-
-    @ViewBuilder private var whisperModelStatus: some View {
-        switch model.modelState {
-        case .ready:
-            LabeledContent("Whisper model", value: "Ready")
-        case let .downloading(fraction):
-            LabeledContent("Whisper model") {
-                ProgressView(value: fraction) { Text("Downloading \(Int(fraction * 100))%") }
-                    .frame(width: 160)
-            }
-        case .notDownloaded:
-            LabeledContent("Whisper model (488 MB)") {
-                Button("Download") { download() }
-            }
-        case let .failed(message):
-            LabeledContent("Whisper model") {
-                Button("Retry") { download() }
-            }
-            Text(message).foregroundStyle(.red)
-        }
-    }
-
-    private func download() {
-        Task { try? await model.downloadWhisperModel() }
-    }
-
-    /// At least one language stays selected.
-    private func languageBinding(_ language: Language) -> Binding<Bool> {
-        Binding(
-            get: { model.profile.languages.contains(language) },
-            set: { isOn in
-                if isOn {
-                    model.profile.languages.insert(language)
-                } else if model.profile.languages.count > 1 {
-                    model.profile.languages.remove(language)
-                }
-            }
-        )
-    }
-
-    private func variant(at index: Int) -> Binding<String> {
-        Binding(
-            get: { model.profile.variants.indices.contains(index) ? model.profile.variants[index] : "" },
-            set: { if model.profile.variants.indices.contains(index) { model.profile.variants[index] = $0 } }
-        )
+        .frame(width: 520, height: 600)
     }
 }

@@ -14,6 +14,16 @@ public struct ResolvedEngine: Sendable, Equatable {
 }
 
 public enum SpeechEngineResolver {
+    /// Selected languages Apple Speech can't transcribe on this Mac (all of them before macOS 26).
+    public static func appleUnsupportedLanguages(_ languages: [Language]) async -> [Language] {
+        guard #available(macOS 26, *), SpeechTranscriber.isAvailable else { return languages }
+        var unsupported: [Language] = []
+        for language in languages {
+            if await AppleTranscriber.supportedLocale(for: language) == nil { unsupported.append(language) }
+        }
+        return unsupported
+    }
+
     /// Apple Speech is used only on macOS 26+ and only if every selected language is supported;
     /// otherwise Whisper.
     public static func resolve(_ requested: SpeechEngine, languages: [Language]) async -> ResolvedEngine {

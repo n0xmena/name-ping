@@ -118,14 +118,19 @@ public struct TranscriptSegment: Equatable, Sendable {
 
 /// One alert-worthy mention of the user's name.
 public struct MentionEvent: Equatable, Sendable {
+    /// The entry from the user's list that matched.
     public var matchedVariant: String
+    /// Transcript excerpt around the match, exactly as transcribed, with leading/trailing "…".
     public var snippet: String
     public var at: Date
+    /// The words actually heard for the match (e.g. "say Anton"); a substring of `snippet`.
+    public var heard: String
 
-    public init(matchedVariant: String, snippet: String, at: Date) {
+    public init(matchedVariant: String, snippet: String, at: Date, heard: String = "") {
         self.matchedVariant = matchedVariant
         self.snippet = snippet
         self.at = at
+        self.heard = heard
     }
 }
 

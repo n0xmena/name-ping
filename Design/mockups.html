@@ -1,0 +1,138 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>NamePing design mockups</title>
+<style>
+:root{--ping:#E8590C;--sep:rgba(0,0,0,.1);--sec:rgba(0,0,0,.55);--ter:rgba(0,0,0,.3);--acc:#0A84FF;--green:#28A745}
+*{box-sizing:border-box}
+body{margin:0;padding:32px;background:#E9E6E1;font:13px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;color:#1d1d1f}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#6b6b6b;margin:36px 0 12px}
+.row{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}
+.label{font-size:11px;color:#6b6b6b;margin-top:6px;text-align:center}
+.bar{height:24px;display:flex;align-items:center;gap:18px;padding:0 14px;border-radius:6px}
+.bar.light{background:rgba(246,246,246,.95)}.bar.dark{background:#2a2a2c}.bar.dark img{filter:invert(1)}
+.bar img{width:18px;height:18px}.bar .sel{background:rgba(0,0,0,.12);border-radius:4px;padding:3px 5px;display:flex}
+.bar.dark .sel{background:rgba(255,255,255,.2)}
+.big img{width:72px;height:72px;background:#fff;border-radius:8px;padding:6px}
+/* window */
+.win{width:520px;height:480px;background:#ECECEC;border-radius:10px;box-shadow:0 0 0 .5px rgba(0,0,0,.25),0 20px 50px rgba(0,0,0,.25);position:relative;overflow:hidden}
+.tl{position:absolute;top:14px;left:14px;display:flex;gap:8px}.tl i{width:12px;height:12px;border-radius:50%;background:#FF5F57;display:block}.tl i:nth-child(2){background:#FEBC2E}.tl i:nth-child(3){background:#D0D0D0}
+.content{position:absolute;top:44px;left:32px;right:32px;bottom:60px}
+.hero{width:48px;height:48px;margin-bottom:12px}
+.title{font-size:22px;font-weight:600;margin:0 0 6px}
+.body{color:var(--sec);margin:0 0 16px}
+.field{background:#fff;border:.5px solid rgba(0,0,0,.18);border-radius:6px;height:28px;padding:5px 8px;margin-bottom:8px}
+.ph{color:var(--ter)}
+.flabel{font-size:12px;font-weight:600;margin:0 0 6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.chip{background:#fff;border:.5px solid rgba(0,0,0,.15);border-radius:12px;padding:2px 6px 2px 10px;display:flex;gap:6px;align-items:center}
+.chip b{font-weight:400;color:var(--ter);font-size:11px}
+.foot{position:absolute;left:0;right:0;bottom:0;height:60px;border-top:.5px solid var(--sep);display:flex;align-items:center;justify-content:space-between;padding:0 32px}
+.dots{display:flex;gap:6px}.dots i{width:6px;height:6px;border-radius:50%;background:rgba(0,0,0,.2)}.dots i.on{background:rgba(0,0,0,.7)}
+.btn{background:#fff;border:.5px solid rgba(0,0,0,.2);border-radius:6px;padding:4px 14px;box-shadow:0 .5px 1px rgba(0,0,0,.1)}
+.btn.p{background:var(--acc);color:#fff;border-color:transparent}.btn.dis{opacity:.4}
+.btns{display:flex;gap:8px}
+.group{background:rgba(255,255,255,.6);border:.5px solid rgba(0,0,0,.1);border-radius:8px;padding:2px 12px;margin-bottom:14px}
+.gr{display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-bottom:.5px solid var(--sep)}.gr:last-child{border:0}
+.gr .t{flex:1}.gr .s{color:var(--sec);font-size:12px}
+.cb{width:14px;height:14px;border-radius:3px;background:var(--acc);color:#fff;font-size:10px;display:flex;align-items:center;justify-content:center;flex:none;margin-top:1px}
+.cb.off{background:#fff;border:.5px solid rgba(0,0,0,.3)}
+.rb{width:14px;height:14px;border-radius:50%;border:4px solid var(--acc);background:#fff;flex:none;margin-top:1px}.rb.off{border:.5px solid rgba(0,0,0,.3)}
+.prog{height:4px;background:rgba(0,0,0,.1);border-radius:2px;margin:6px 0 4px}.prog i{display:block;height:4px;width:45%;background:var(--acc);border-radius:2px}
+.note{font-size:11px;color:var(--sec)}
+.ok{color:var(--green);font-weight:500}
+.sym{width:22px;height:22px;flex:none;color:var(--acc);font-size:18px;line-height:22px;text-align:center}
+/* menu panel */
+.panel{width:320px;background:rgba(240,240,240,.97);border-radius:10px;box-shadow:0 0 0 .5px rgba(0,0,0,.2),0 12px 32px rgba(0,0,0,.2);padding:6px 0}
+.st{display:flex;align-items:center;gap:10px;padding:8px 14px}
+.st img{width:18px;height:18px}.st .t{flex:1}.st .s{font-size:11px;color:var(--sec)}
+.sw{width:26px;height:15px;border-radius:8px;background:var(--acc);position:relative}.sw:after{content:"";position:absolute;right:1.5px;top:1.5px;width:12px;height:12px;border-radius:50%;background:#fff}
+.sw.off{background:rgba(0,0,0,.15)}.sw.off:after{right:auto;left:1.5px}
+.sep{height:.5px;background:var(--sep);margin:5px 14px}
+.hd{font-size:11px;font-weight:600;color:var(--sec);padding:4px 14px 2px}
+.m{padding:5px 14px 5px 26px;position:relative}.m .sn{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.m .tm{font-size:11px;color:var(--sec)}
+.m .dot{position:absolute;left:12px;top:10px;width:6px;height:6px;border-radius:50%;background:var(--ping)}
+.item{display:flex;justify-content:space-between;padding:4px 14px;border-radius:5px;margin:0 5px}.item.hl{background:var(--acc);color:#fff}.item .k{color:var(--ter)}.item.hl .k{color:rgba(255,255,255,.7)}
+.empty{padding:6px 14px 8px;color:var(--sec)}
+/* banner */
+.ban{width:360px;background:rgba(246,246,246,.92);border-radius:16px;box-shadow:0 0 0 .5px rgba(0,0,0,.15),0 8px 24px rgba(0,0,0,.18);padding:12px 14px;display:flex;gap:10px}
+.ban img{width:36px;height:36px}.ban .h{display:flex;justify-content:space-between;font-weight:600}.ban .h span{font-weight:400;color:var(--sec);font-size:11px}
+</style></head><body>
+<h1>NamePing — design mockups v1</h1>
+<div style="color:#6b6b6b">Static reference for the build spec (spec.md wins where they differ). Light mode shown; dark mode uses the same system colors.</div>
+
+<h2>1 · Menu-bar glyph (18 × 18 pt template) and app icon</h2>
+<div class="row">
+ <div><div class="bar light"><span class="sel"><img src="assets/menubar-listening.svg"></span><img src="assets/menubar-paused.svg"><img src="assets/menubar-mentioned.svg"></div><div class="label">Light menu bar: listening (menu open) · paused · just mentioned</div></div>
+ <div><div class="bar dark"><img src="assets/menubar-listening.svg"><img src="assets/menubar-paused.svg"><img src="assets/menubar-mentioned.svg"></div><div class="label">Dark menu bar (system inverts template)</div></div>
+ <div class="big row" style="gap:10px"><div><img src="assets/menubar-listening.svg"><div class="label">listening</div></div><div><img src="assets/menubar-paused.svg"><div class="label">paused</div></div><div><img src="assets/menubar-mentioned.svg"><div class="label">mentioned</div></div></div>
+ <div><img src="assets/app-icon-1024.svg" width="128" height="128"><div class="label">App icon</div></div>
+</div>
+
+<h2>2 · Onboarding (520 × 480 pt window, 4 steps)</h2>
+<div class="row">
+ <div class="win"><div class="tl"><i></i><i></i><i></i></div><div class="content">
+  <img class="hero" src="assets/app-icon-1024.svg">
+  <p class="title">Who should NamePing listen for?</p>
+  <p class="body">Add your name and the ways people say or spell it. Any script works.</p>
+  <p class="flabel">Your name</p><div class="field">Sayantan</div>
+  <p class="flabel">Nicknames and other spellings</p>
+  <div class="chips"><span class="chip">Sayan <b>✕</b></span><span class="chip">Shayantan <b>✕</b></span><span class="chip">সায়ন্তন <b>✕</b></span><span class="chip">सायंतन <b>✕</b></span></div>
+  <div class="field"><span class="ph">Add another, then press Return</span></div>
+ </div><div class="foot"><div class="dots"><i class="on"></i><i></i><i></i><i></i></div><div class="btns"><span class="btn p">Continue</span></div></div></div>
+
+ <div class="win"><div class="tl"><i></i><i></i><i></i></div><div class="content">
+  <p class="title">How should it listen?</p>
+  <p class="body">Pick the languages spoken in your calls and a speech engine.</p>
+  <p class="flabel">Languages</p>
+  <div class="group" style="display:flex;gap:22px;padding:9px 12px"><span style="display:flex;gap:6px"><span class="cb">✓</span>English</span><span style="display:flex;gap:6px"><span class="cb">✓</span>हिन्दी Hindi</span><span style="display:flex;gap:6px"><span class="cb off"></span>বাংলা Bengali</span></div>
+  <p class="flabel">Speech engine</p>
+  <div class="group">
+   <div class="gr"><span class="rb off"></span><div class="t">Apple (built in)<div class="s">No download. Light on battery.</div></div></div>
+   <div class="gr"><span class="rb"></span><div class="t">Whisper<div class="s">Better with accents, Indian names and mixed-language calls. One-time 466 MB download.</div>
+    <div class="prog"><i></i></div><div class="note">Downloading… 210 of 466 MB · <u>Cancel</u></div></div></div>
+  </div>
+  <div class="note">🔒 Audio is turned into text on this Mac. It is never saved or sent anywhere.</div>
+ </div><div class="foot"><div class="dots"><i></i><i class="on"></i><i></i><i></i></div><div class="btns"><span class="btn">Back</span><span class="btn p">Continue</span></div></div></div>
+
+ <div class="win"><div class="tl"><i></i><i></i><i></i></div><div class="content">
+  <p class="title">Two permissions</p>
+  <p class="body">NamePing needs these to hear Zoom and to tap you on the shoulder.</p>
+  <div class="group">
+   <div class="gr" style="align-items:center"><span class="sym">〰︎</span><div class="t">Hear Zoom's audio<div class="s">Only sound coming from Zoom. Nothing is recorded.</div></div><span class="ok">✓ Allowed</span></div>
+   <div class="gr" style="align-items:center"><span class="sym">🔔︎</span><div class="t">Show alerts<div class="s">A banner and a chime when your name comes up.</div></div><span class="btn">Allow…</span></div>
+  </div>
+ </div><div class="foot"><div class="dots"><i></i><i></i><i class="on"></i><i></i></div><div class="btns"><span class="btn">Back</span><span class="btn p">Continue</span></div></div></div>
+
+ <div class="win"><div class="tl"><i></i><i></i><i></i></div><div class="content" style="text-align:center;padding-top:30px">
+  <img src="assets/app-icon-1024.svg" width="88" height="88" style="margin-bottom:10px">
+  <p class="title">You're all set</p>
+  <p class="body" style="max-width:380px;margin:0 auto 20px">Look for <img src="assets/menubar-listening.svg" width="14" style="vertical-align:-2px"> in the menu bar. When someone says your name in Zoom, you'll get a banner and a chime.</p>
+  <span style="display:inline-flex;gap:6px"><span class="cb">✓</span>Open NamePing at login</span>
+ </div><div class="foot"><div class="dots"><i></i><i></i><i></i><i class="on"></i></div><div class="btns"><span class="btn p">Done</span></div></div></div>
+</div>
+
+<h2>3 · Menu (320 pt panel) and banner</h2>
+<div class="row">
+ <div><div class="panel">
+  <div class="st"><img src="assets/menubar-listening.svg"><div class="t">Listening to Zoom<div class="s">English, Hindi · Whisper</div></div><span class="sw"></span></div>
+  <div class="sep"></div><div class="hd">Recent mentions</div>
+  <div class="m"><span class="dot"></span><div class="sn">“…okay so <b>Sayantan</b>, can you take the next item on the…”</div><div class="tm">Just now</div></div>
+  <div class="m"><div class="sn">“…I think <b>Sayan</b> already sent the doc to everyone…”</div><div class="tm">12 min ago</div></div>
+  <div class="m"><div class="sn">“…<b>সায়ন্তন</b> দা, তুমি কি শুনতে পাচ্ছ…”</div><div class="tm">10:42</div></div>
+  <div class="sep"></div>
+  <div class="item hl"><span>Settings…</span><span class="k">⌘,</span></div>
+  <div class="item"><span>Quit NamePing</span><span class="k">⌘Q</span></div>
+ </div><div class="label">Listening, with mentions (newest has 10 s dot)</div></div>
+
+ <div><div class="panel">
+  <div class="st"><img src="assets/menubar-paused.svg"><div class="t">Paused<div class="s">Turn on to listen again</div></div><span class="sw off"></span></div>
+  <div class="sep"></div><div class="hd">Recent mentions</div>
+  <div class="empty">No mentions yet. They show here until you quit.</div>
+  <div class="sep"></div>
+  <div class="item"><span>Settings…</span><span class="k">⌘,</span></div>
+  <div class="item"><span>Quit NamePing</span><span class="k">⌘Q</span></div>
+ </div><div class="label">Paused, empty</div></div>
+
+ <div><div class="ban"><img src="assets/app-icon-1024.svg"><div style="flex:1"><div class="h">Someone said “Sayan” <span>now</span></div><div style="color:var(--sec)">Zoom</div><div>“…I think Sayan already sent the doc to everyone…”</div></div></div><div class="label">Notification banner</div></div>
+</div>
+</body></html>

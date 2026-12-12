@@ -107,10 +107,14 @@ private func seg(_ text: String, _ start: TimeInterval, _ end: TimeInterval, fin
 
     @Test func snippetHasContextAndEllipses() throws {
         let m = Harness(NameMatcher(profile: profile))
-        let text = "one two three four five six seven Sayantan can you share your screen please now"
+        let text = "one two three four five six, seven Sayantan can you share your screen please now"
         let event = try #require(m.process(seg(text, 0, 5), now: t0))
-        #expect(event.snippet == "…three four five six seven Sayantan can you share your screen…")
+        #expect(event.snippet == "…two three four five six, seven Sayantan can you share your…")
+        #expect(event.heard == "Sayantan")
         #expect(event.at == t0)
+        let split = try #require(m.process(seg("Hey, say Anton, can you share your screen?", 30, 32), now: t0 + 30))
+        #expect(split.heard == "say Anton")
+        #expect(split.snippet == "…Hey, say Anton, can you share your…")
     }
 
     @Test func profileUpdateKeepsCooldown() {
@@ -130,11 +134,10 @@ private func seg(_ text: String, _ start: TimeInterval, _ end: TimeInterval, fin
     }
 
     @Test func persistsAsJSONInUserDefaults() throws {
-        let suite = "NamePingTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = InMemoryDefaults()
         #expect(NameProfile.load(from: defaults) == nil)
         profile.save(to: defaults)
+        #expect(defaults.data(forKey: NameProfile.defaultsKey) != nil)
         #expect(NameProfile.load(from: defaults) == profile)
     }
 }
@@ -206,4 +209,16 @@ private final class Harness {
         #expect(decoded == p)
         #expect(decoded.orderedLanguages == [.hindi, .bengali])
     }
+}
+
+/// UserDefaults that never touches disk (a real suite leaves a plist in ~/Library/Preferences).
+private final class InMemoryDefaults: UserDefaults, @unchecked Sendable {
+    private var values: [String: Any] = [:]
+
+    init() { super.init(suiteName: nil)! }
+
+    override func object(forKey key: String) -> Any? { values[key] }
+    override func data(forKey key: String) -> Data? { values[key] as? Data }
+    override func set(_ value: Any?, forKey key: String) { values[key] = value }
+    override func removeObject(forKey key: String) { values[key] = nil }
 }

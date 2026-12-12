@@ -2,21 +2,26 @@ import AppKit
 import NamePingCore
 import NamePingSpeech
 import Observation
+import ServiceManagement
 
 @MainActor
 @Observable
 final class AppModel {
-    enum Status: String {
-        case listening = "Listening"
-        case paused = "Paused"
-        case zoomNotRunning = "Zoom not running"
-    }
-
     enum ModelState: Equatable {
         case notDownloaded
         case downloading(Double)
         case ready
-        case failed(String)
+        case failed
+    }
+
+    /// The menu's status row (Design/spec.md §3).
+    struct StatusLine {
+        var title: String
+        var detail: String
+        var isProblem = false
+        var detailAction: (@MainActor () -> Void)?
+        var toggleOn: Bool
+        var toggleEnabled: Bool
     }
 
     static let zoomBundleID = "us.zoom.xos"
@@ -43,62 +48,172 @@ final class AppModel {
         didSet { defaults.set(soundEnabled, forKey: "soundEnabled") }
     }
 
+    private(set) var onboardingDone: Bool
     private(set) var isPaused = false
     private(set) var zoomRunning = false
+    /// Zoom's tapped audio had sound in the last few seconds.
+    private(set) var zoomAudioActive = false
     private(set) var recentMentions: [MentionEvent] = []
+    /// True for 10 s after a mention (menu-bar glyph + unread dot).
+    private(set) var isMentionHighlighted = false
     private(set) var captureError: String?
-    /// The engine that runs for the current settings, after runtime checks.
     private(set) var resolvedEngine: ResolvedEngine?
+    /// Selected languages Apple Speech can't handle on this Mac.
+    private(set) var appleUnsupported: [Language] = []
     private(set) var modelState: ModelState = WhisperModel.isInstalled ? .ready : .notDownloaded
-    private(set) var preparingSpeech: String?
+    private(set) var audioPermission: PermissionStatus = AudioCapturePermission.status
+    private(set) var alertsPermission: PermissionStatus = .notAsked
+    private(set) var openAtLogin = SMAppService.mainApp.status == .enabled
 
-    var status: Status {
-        if isPaused { return .paused }
-        return zoomRunning ? .listening : .zoomNotRunning
-    }
-
-    @ObservationIgnored private let defaults = UserDefaults.standard
+    @ObservationIgnored let launchOptions = LaunchOptions()
+    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let notifier = Notifier()
     @ObservationIgnored private let pipeline: MentionPipeline
     @ObservationIgnored private var tap: ZoomAudioTap?
     @ObservationIgnored private var listenTask: Task<Void, Never>?
     @ObservationIgnored private var retryTask: Task<Void, Never>?
+    @ObservationIgnored private var highlightTask: Task<Void, Never>?
     @ObservationIgnored private var modelDownload: Task<URL, Error>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private lazy var settingsWindow = SettingsWindowController(model: self)
+    @ObservationIgnored private lazy var onboardingWindow = OnboardingWindowController(model: self)
 
     init() {
-        let firstName = NSFullUserName().split(separator: " ").first.map(String.init) ?? ""
-        let profile = NameProfile.load(from: defaults) ?? NameProfile(displayName: firstName)
+        defaults = launchOptions.defaults
+        let profile = NameProfile.load(from: defaults) ?? NameProfile(displayName: "")
         let cooldown = defaults.object(forKey: "cooldownSeconds") as? Double ?? 20
         self.profile = profile
         self.cooldown = cooldown
         self.soundEnabled = defaults.object(forKey: "soundEnabled") as? Bool ?? true
+        self.onboardingDone = defaults.bool(forKey: "onboardingDone")
         self.pipeline = MentionPipeline(matcher: NameMatcher(profile: profile, cooldown: cooldown))
 
-        notifier.requestAuthorization()
-        let center = NSWorkspace.shared.notificationCenter
+        notifier.activate()
+        let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
-            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            observers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.refreshZoomState() }
             })
         }
+        let app = NotificationCenter.default
+        observers.append(app.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshPermissions() }
+        })
         // ggml's Metal backend aborts at exit if a whisper context is still alive.
-        observers.append(NotificationCenter.default.addObserver(
-            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
-        ) { [weak self] _ in
+        observers.append(app.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.stopListening() }
             WhisperTranscriber.releaseAll()
         })
+
+        if launchOptions.demoMentions { seedDemoMentions() }
+        refreshPermissions()
         refreshEngine()
         refreshZoomState()
     }
 
-    func togglePause() {
-        isPaused.toggle()
+    /// Called once the app has finished launching.
+    func didLaunch() {
+        if !onboardingDone { onboardingWindow.show(page: launchOptions.onboardingPage) }
+        if launchOptions.openMenu { MenuBarPanel.open() }
+        if let path = launchOptions.snapshotPath {
+            let menu = launchOptions.openMenu
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                if let window = Snapshot.target(menu: menu), Snapshot.write(window, to: path) {
+                    print("snapshot: \(path)")
+                } else {
+                    print("snapshot: no window to capture")
+                }
+                NSApp.terminate(nil)
+            }
+        }
+    }
+
+    // MARK: Presentation
+
+    var glyph: Glyph {
+        if isMentionHighlighted { return .mentioned }
+        return isPaused || audioPermission == .denied ? .paused : .listening
+    }
+
+    var engineName: String {
+        (resolvedEngine?.engine ?? profile.engine) == .whisper ? "Whisper" : "Apple"
+    }
+
+    var statusLine: StatusLine {
+        if audioPermission == .denied {
+            return StatusLine(title: "Can't hear Zoom", detail: "Allow audio access in Settings…", isProblem: true,
+                              detailAction: { AudioCapturePermission.openSystemSettings() }, toggleOn: false, toggleEnabled: false)
+        }
+        if isPaused {
+            return StatusLine(title: "Paused", detail: "Turn on to listen again", toggleOn: false, toggleEnabled: true)
+        }
+        if resolvedEngine?.engine == .whisper {
+            switch modelState {
+            case let .downloading(fraction):
+                return StatusLine(title: "Getting ready…", detail: "Downloading Whisper · \(Int(fraction * 100))%",
+                                  toggleOn: true, toggleEnabled: false)
+            case .failed:
+                return StatusLine(title: "Can't start Whisper", detail: "Download failed. Try again in Settings…", isProblem: true,
+                                  detailAction: { [weak self] in self?.showSettings() }, toggleOn: true, toggleEnabled: true)
+            case .ready, .notDownloaded:
+                break
+            }
+        }
+        let detail = alertsPermission == .allowed
+            ? "\(profile.orderedLanguages.map(\.displayName).joined(separator: ", ")) · \(engineName)"
+            : "Alerts are off. Mentions show only here."
+        let title = tap != nil && zoomAudioActive ? "Listening to Zoom" : "Waiting for Zoom"
+        return StatusLine(title: title, detail: detail, toggleOn: true, toggleEnabled: true)
+    }
+
+    // MARK: Actions
+
+    func setListening(_ on: Bool) {
+        isPaused = !on
         reconcile()
     }
 
-    /// Downloads the Whisper model (if needed). Shared by first use and the Settings button.
+    func showSettings() { settingsWindow.show() }
+
+    func finishOnboarding(openAtLogin: Bool) {
+        setOpenAtLogin(openAtLogin)
+        onboardingDone = true
+        defaults.set(true, forKey: "onboardingDone")
+        onboardingWindow.close()
+        reconcile()
+    }
+
+    func setOpenAtLogin(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {}
+        openAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    /// Selecting Whisper starts the model download right away.
+    func selectEngine(_ engine: SpeechEngine) {
+        profile.engine = engine
+        if engine == .whisper, modelState != .ready { Task { try? await downloadWhisperModel() } }
+    }
+
+    func cancelWhisperDownload() {
+        modelDownload?.cancel()
+        modelDownload = nil
+        modelState = .notDownloaded
+        profile.engine = .apple
+    }
+
+    func requestAudioPermission() async {
+        audioPermission = await AudioCapturePermission.request()
+        reconcile()
+    }
+
+    func requestAlertsPermission() async {
+        alertsPermission = await AlertsPermission.request()
+    }
+
+    /// Downloads the Whisper model if needed. Shared by first use, onboarding and Settings.
     @discardableResult
     func downloadWhisperModel() async throws -> URL {
         if let modelDownload { return try await modelDownload.value }
@@ -111,19 +226,29 @@ final class AppModel {
         }
         modelDownload = task
         if !WhisperModel.isInstalled { modelState = .downloading(0) }
-        defer { modelDownload = nil }
         do {
             let url = try await task.value
+            if modelDownload == task { modelDownload = nil }
             modelState = .ready
             reconcile() // start listening if an earlier attempt was waiting on the model
             return url
         } catch {
-            modelState = .failed(error.localizedDescription)
+            if modelDownload == task {
+                modelDownload = nil
+                modelState = task.isCancelled ? .notDownloaded : .failed
+            }
             throw error
         }
     }
 
     // MARK: Listening
+
+    private func refreshPermissions() {
+        audioPermission = AudioCapturePermission.status
+        openAtLogin = SMAppService.mainApp.status == .enabled
+        Task { alertsPermission = await AlertsPermission.status() }
+        reconcile()
+    }
 
     private func refreshZoomState() {
         zoomRunning = NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == Self.zoomBundleID }
@@ -146,12 +271,16 @@ final class AppModel {
         let (engine, languages) = (profile.engine, profile.orderedLanguages)
         Task {
             let resolved = await SpeechEngineResolver.resolve(engine, languages: languages)
-            if engine == profile.engine, languages == profile.orderedLanguages { resolvedEngine = resolved }
+            let unsupported = await SpeechEngineResolver.appleUnsupportedLanguages(languages)
+            guard engine == profile.engine, languages == profile.orderedLanguages else { return }
+            resolvedEngine = resolved
+            appleUnsupported = unsupported
         }
     }
 
     private func reconcile() {
-        let shouldListen = !isPaused && zoomRunning
+        let shouldListen = onboardingDone && !isPaused && zoomRunning && audioPermission != .denied
+            && !launchOptions.demoMentions
         if shouldListen, listenTask == nil {
             startListening()
         } else if !shouldListen {
@@ -181,7 +310,7 @@ final class AppModel {
             }
             captureError = nil
             self.tap = tap
-            await pipeline.run(transcriber: transcriber, audio: audio) { event in
+            await pipeline.run(transcriber: transcriber, audio: monitorActivity(audio)) { event in
                 await self.record(event)
             }
         }
@@ -192,20 +321,40 @@ final class AppModel {
         let languages = profile.orderedLanguages
         let resolved = await SpeechEngineResolver.resolve(profile.engine, languages: languages)
         resolvedEngine = resolved
-        defer { preparingSpeech = nil }
         do {
             if resolved.engine == .apple, #available(macOS 26, *) {
-                preparingSpeech = "Preparing Apple Speech…"
                 for locale in resolved.appleLocales { try await AppleTranscriber.installAssets(for: locale) }
                 return AppleTranscriber(locales: resolved.appleLocales, hints: profile.allNames)
             }
-            preparingSpeech = WhisperModel.isInstalled ? "Loading Whisper…" : "Downloading Whisper model…"
             let model = try await downloadWhisperModel()
             return WhisperTranscriber(modelURL: model, languages: languages)
         } catch {
             if !Task.isCancelled { captureError = "Speech engine: \(error.localizedDescription)" }
             return nil
         }
+    }
+
+    /// Passes audio through and tracks whether Zoom is actually making sound.
+    private func monitorActivity(_ audio: AsyncStream<AudioChunk>) -> AsyncStream<AudioChunk> {
+        let (output, continuation) = AsyncStream.makeStream(of: AudioChunk.self, bufferingPolicy: .bufferingNewest(64))
+        let task = Task.detached { [self] in
+            var lastSound = Date.distantPast, lastCheck = Date.distantPast, active = false
+            for await chunk in audio {
+                continuation.yield(chunk)
+                let now = Date()
+                if WhisperTranscriber.rms(chunk.samples) > 0.003 { lastSound = now }
+                guard now.timeIntervalSince(lastCheck) >= 1 else { continue }
+                lastCheck = now
+                let isActive = now.timeIntervalSince(lastSound) < 10
+                if isActive != active {
+                    active = isActive
+                    await MainActor.run { self.zoomAudioActive = isActive }
+                }
+            }
+            continuation.finish()
+        }
+        continuation.onTermination = { _ in task.cancel() }
+        return output
     }
 
     private func scheduleRetry() {
@@ -224,12 +373,34 @@ final class AppModel {
         listenTask = nil
         tap?.stop()
         tap = nil
+        zoomAudioActive = false
         captureError = nil
     }
 
     private func record(_ event: MentionEvent) {
         recentMentions.insert(event, at: 0)
         if recentMentions.count > 5 { recentMentions.removeLast(recentMentions.count - 5) }
-        notifier.notify(name: profile.displayName, event: event, playSound: soundEnabled)
+        highlight()
+        notifier.notify(event, playSound: soundEnabled)
+    }
+
+    private func highlight() {
+        isMentionHighlighted = true
+        highlightTask?.cancel()
+        highlightTask = Task {
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled { isMentionHighlighted = false }
+        }
+    }
+
+    /// Sample rows for UI verification screenshots only (`-NPDemoMentions YES`); never captures audio.
+    private func seedDemoMentions() {
+        let now = Date()
+        recentMentions = [
+            MentionEvent(matchedVariant: "Sayantan", snippet: "…okay so Sayantan, can you take the next item on the…", at: now, heard: "Sayantan"),
+            MentionEvent(matchedVariant: "Sayan", snippet: "…I think Sayan already sent the doc to everyone…", at: now - 12 * 60, heard: "Sayan"),
+            MentionEvent(matchedVariant: "সায়ন্তন", snippet: "…সায়ন্তন দা, তুমি কি শুনতে পাচ্ছ…", at: now - 3 * 3600, heard: "সায়ন্তন"),
+        ]
+        highlight()
     }
 }
