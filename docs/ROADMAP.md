@@ -36,7 +36,7 @@ Flow: Astra fixes in its own T3 worktree -> fresh read-only Astra review -> CHAN
 - [x] 22. Ignore late events from a stopped session.
 - [x] 23. Safe model download when retried or run twice.
 - [x] 24. Verify the installed model file, offer repair.
-- [ ] 25. DMG runs on Intel and Apple Silicon Macs.
+- [x] 25. DMG runs on Intel and Apple Silicon Macs.
 
 ### Low
 - [ ] 26. Screenshot mode can never capture real speech.

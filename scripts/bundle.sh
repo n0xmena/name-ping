@@ -4,19 +4,24 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-swift build -c release
-BIN_DIR="$(swift build -c release --show-bin-path)"
+# Separate SwiftPM builds work with Command Line Tools alone.
+bins=()
+for cpu in arm64 x86_64; do
+    args=(-c release --triple "$cpu-apple-macosx14.2")
+    swift build "${args[@]}"
+    bins+=("$(swift build "${args[@]}" --show-bin-path)")
+done
 APP="build/NamePing.app"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
-cp "$BIN_DIR/NamePing" "$APP/Contents/MacOS/NamePing"
+lipo -create "${bins[0]}/NamePing" "${bins[1]}/NamePing" -output "$APP/Contents/MacOS/NamePing"
 # whisper.cpp ships as a dynamic framework; embed it and let the binary find it there.
-cp -R "$BIN_DIR/whisper.framework" "$APP/Contents/Frameworks/"
+cp -R "${bins[0]}/whisper.framework" "$APP/Contents/Frameworks/"
 install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/NamePing"
 
 # App icon: render Design/assets/app-icon-1024.svg with Quick Look, scale with sips, pack with iconutil.
-ICON_TMP="$(mktemp -d)"
+ICON_TMP="$(mktemp -d "$PWD/build/icons.XXXXXXXX")"
 trap 'rm -rf "$ICON_TMP"' EXIT
 qlmanage -t -s 1024 -o "$ICON_TMP" Design/assets/app-icon-1024.svg >/dev/null 2>&1
 ICON_SRC="$ICON_TMP/app-icon-1024.svg.png"
@@ -32,7 +37,9 @@ iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 # Info.plist is checked in; its CFBundleShortVersionString is the single source of the app version.
 cp Support/Info.plist "$APP/Contents/Info.plist"
 
+bash scripts/test-bundle.sh --before-signing
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 codesign --force --sign - "$APP/Contents/Frameworks/whisper.framework"
 codesign --force --sign - "$APP"
+codesign --verify --deep --strict "$APP"
 echo "Built $APP"
