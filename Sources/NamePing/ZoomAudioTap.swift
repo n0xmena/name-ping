@@ -5,9 +5,6 @@ import NamePingCore
 /// Captures only Zoom's audio output with a Core Audio process tap (macOS 14.2+) and delivers it
 /// as 16 kHz mono Float32 chunks. Audio stays in memory; nothing is written to disk.
 final class ZoomAudioTap: @unchecked Sendable {
-    /// Matches the main client (us.zoom.xos) and any Zoom helper processes that play audio.
-    static let bundleIDPrefix = "us.zoom"
-
     enum TapError: LocalizedError {
         case noZoomAudioProcess
         case coreAudio(String, OSStatus)
@@ -194,7 +191,16 @@ final class ZoomAudioTap: @unchecked Sendable {
         var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
         status = AudioObjectGetPropertyData(system, &address, 0, nil, &size, &ids)
         guard status == noErr else { throw TapError.coreAudio("list processes", status) }
-        return ids.filter { stringProperty($0, kAudioProcessPropertyBundleID)?.hasPrefix(bundleIDPrefix) == true }
+        let clients = ZoomProcess.runningClients()
+        let records = ids.compactMap { id -> ZoomProcess? in
+            var pid: pid_t = 0
+            guard let bundleID = stringProperty(id, kAudioProcessPropertyBundleID),
+                  bundleID == ZoomProcess.clientID || bundleID == ZoomProcess.meetingID,
+                  (try? getProperty(id, kAudioProcessPropertyPID, into: &pid, "read process PID")) != nil else { return nil }
+            let bundle = bundleID == ZoomProcess.clientID ? clients[pid] : ZoomProcess.verifiedBundle(pid: pid, id: bundleID)
+            return ZoomProcess(id: id, pid: pid, bundleID: bundleID, verifiedBundle: bundle)
+        }
+        return ZoomProcess.select(records, clients: clients)
     }
 
     private static func defaultOutputDeviceUID() throws -> String {

@@ -11,7 +11,7 @@ Flow: Astra fixes in its own T3 worktree -> fresh read-only Astra review -> CHAN
 - [x] 1. Notifications must not outlive the app: no meeting speech in Notification Center; clear old mention notifications.
 
 ### High
-- [ ] 2. Capture only the real Zoom app and its own audio helpers.
+- [x] 2. Capture only the real Zoom app and its own audio helpers.
 - [ ] 3. Duplicate-check resets per listening session (second meeting no longer drops mentions).
 - [ ] 4. Follow Zoom audio helpers that appear or restart mid-meeting.
 - [ ] 5. Handle USB/duplex audio interfaces (no silently dropped audio).

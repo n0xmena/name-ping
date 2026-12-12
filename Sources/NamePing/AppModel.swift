@@ -24,7 +24,7 @@ final class AppModel {
         var toggleEnabled: Bool
     }
 
-    static let zoomBundleID = "us.zoom.xos"
+    static let zoomBundleID = ZoomProcess.clientID
 
     var profile: NameProfile {
         didSet {
