@@ -3,6 +3,16 @@ import CoreAudio
 import NamePingCore
 import NamePingAudio
 
+@MainActor
+protocol ZoomCapture: AnyObject {
+    func start(processes: [AudioObjectID]) throws -> AsyncStream<SpeechBurst>
+    func checkHealth() -> (restart: Bool, active: Bool)
+    func setQuietMode(_ mode: QuietMode) throws
+    func stop()
+}
+
+extension ZoomAudioTap: ZoomCapture {}
+
 /// Captures only Zoom's audio output with a Core Audio process tap (macOS 14.2+) and delivers it
 /// as 16 kHz mono Float32 chunks. Audio stays in memory; nothing is written to disk.
 final class ZoomAudioTap {
@@ -20,6 +30,7 @@ final class ZoomAudioTap {
         }
     }
 
+    private var tapDescription: CATapDescription?
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
     private var ioProcID: AudioDeviceIOProcID?
@@ -75,6 +86,7 @@ final class ZoomAudioTap {
         }
         worker?.stop()
         worker = nil
+        tapDescription = nil
         if tapID != kAudioObjectUnknown {
             AudioHardwareDestroyProcessTap(tapID)
             tapID = AudioObjectID(kAudioObjectUnknown)
@@ -83,20 +95,38 @@ final class ZoomAudioTap {
 
     deinit { stop() }
 
+    static func description(processes: [AudioObjectID], uuid: UUID, mode: QuietMode) -> CATapDescription {
+        let description = CATapDescription(monoMixdownOfProcesses: processes)
+        description.uuid = uuid
+        description.name = "NamePing Zoom tap"
+        description.isPrivate = true
+        description.muteBehavior = mode.zoomMuted ? .muted : .unmuted
+        return description
+    }
+
+    /// Keep the aggregate, IO proc and audio timeline intact while changing local playback.
+    func setQuietMode(_ mode: QuietMode) throws {
+        guard let current = tapDescription else { throw TapError.noZoomAudioProcess }
+        let updated = Self.description(processes: current.processes, uuid: current.uuid, mode: mode)
+        var address = Self.address(kAudioTapPropertyDescription)
+        let status = withUnsafePointer(to: updated) { pointer in
+            AudioObjectSetPropertyData(tapID, &address, 0, nil, UInt32(MemoryLayout<CATapDescription>.size), pointer)
+        }
+        try check(status, "update Zoom playback")
+        tapDescription = updated
+    }
+
     // MARK: Setup
 
     private func startTap(processes: [AudioObjectID]) throws -> AsyncStream<SpeechBurst> {
         guard !processes.isEmpty else { throw TapError.noZoomAudioProcess }
 
-        let description = CATapDescription(monoMixdownOfProcesses: processes)
-        description.uuid = UUID()
-        description.name = "NamePing Zoom tap"
-        description.isPrivate = true
-        description.muteBehavior = .unmuted
+        let description = Self.description(processes: processes, uuid: UUID(), mode: .off)
 
         var tap = AudioObjectID(kAudioObjectUnknown)
         try check(AudioHardwareCreateProcessTap(description, &tap), "create tap")
         tapID = tap
+        tapDescription = description
 
         // A tap-only aggregate has no physical input streams, even on a duplex route.
         let aggregateDescription: [String: Any] = [

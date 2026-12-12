@@ -24,7 +24,8 @@ Install once, set up once, then it runs by itself during every Zoom call.
       - On macOS 14 or 15, Whisper is used for every language.
    3. **Two permissions.** Allow **Hear Zoom's audio** and **Show alerts** (notifications).
    4. **Done.** The speech-bubble icon appears in the menu bar. **Open NamePing at login** is on by default, so it starts with your Mac.
-3. **Join Zoom calls as usual.** That's it.
+3. **Join Zoom calls as usual.**
+4. **Optional Quiet mode.** When the menu says **Listening to Zoom**, turn on **Quiet until my name** to silence Zoom on this Mac.
 
 <p align="center"><img src="docs/images/onboarding-listening.png" width="520" alt="Onboarding: languages and speech engine"></p>
 
@@ -42,7 +43,7 @@ Install once, set up once, then it runs by itself during every Zoom call.
   - The menu keeps the last 5 mentions until you quit.
 - **Pause any time** with the switch in the menu (or ⌘P while it's open). Pause isn't remembered: NamePing always starts listening on launch.
 
-<p align="center"><img src="docs/images/menu.png" width="380" alt="NamePing menu with recent mentions"></p>
+<p align="center"><img src="docs/images/menu.png" width="380" alt="NamePing menu with Quiet until my name and recent mentions"></p>
 
 > [!IMPORTANT]
 > NamePing only hears what Zoom plays to you, which is other people. It never hears your own microphone, so saying your own name won't trigger it. To test it, ask someone in the call to say your name.
@@ -63,6 +64,7 @@ Install once, set up once, then it runs by itself during every Zoom call.
   - Apple Speech, built into macOS 26.
   - Whisper (`ggml-small` via whisper.cpp), an optional one-time download.
 - **Alerts** with an optional chime, plus a menu-bar icon with three states: listening, paused, and mentioned.
+- **Quiet until my name.** NamePing keeps listening while Zoom is silent. Sound returns on a mention, when you switch it off, or when listening stops.
 - **Quiet period:** after an alert, the same mention isn't repeated for 20 s by default (adjustable 0–300 s).
 
 ## Privacy

@@ -60,6 +60,8 @@ final class AppModel {
 
     private(set) var onboardingDone: Bool
     private(set) var isPaused = false
+    private(set) var quietMode: QuietMode = .off
+    private var recognitionReady = false
     private(set) var zoomRunning = false
     /// Zoom's tapped audio had sound in the last few seconds.
     private(set) var zoomAudioActive = false
@@ -72,17 +74,17 @@ final class AppModel {
     /// Selected languages Apple Speech can't handle on this Mac.
     var appleUnsupported: [Language] { resolvedEngine?.unsupported ?? [] }
     private(set) var modelState: ModelState = .checking
-    private(set) var audioPermission: PermissionStatus = AudioCapturePermission.status
+    private(set) var audioPermission: PermissionStatus = .notAsked
     private(set) var alertsPermission: PermissionStatus = .notAsked
-    private(set) var openAtLogin = SMAppService.mainApp.status == .enabled
+    private(set) var openAtLogin = false
 
-    @ObservationIgnored let launchOptions = LaunchOptions()
+    @ObservationIgnored let launchOptions: LaunchOptions
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let notifier = Notifier()
     @ObservationIgnored private let pipeline: MentionPipeline
     private let recovery = EngineRecovery()
     @ObservationIgnored private let processes = ProcessMonitor()
-    @ObservationIgnored private var tap: ZoomAudioTap?
+    @ObservationIgnored private var tap: (any ZoomCapture)?
     @ObservationIgnored private var listenTask: Task<Void, Never>?
     @ObservationIgnored private var healthTask: Task<Void, Never>?
     @ObservationIgnored private var highlightTask: Task<Void, Never>?
@@ -92,16 +94,20 @@ final class AppModel {
     @ObservationIgnored private lazy var settingsWindow = SettingsWindowController(model: self)
     @ObservationIgnored private lazy var onboardingWindow = OnboardingWindowController(model: self)
 
-    init() {
+    init(profile: NameProfile, launchOptions: LaunchOptions) {
+        self.launchOptions = launchOptions
         defaults = launchOptions.defaults
-        let profile = NameProfile.load(from: defaults) ?? NameProfile(displayName: "")
         let cooldown = defaults.object(forKey: "cooldownSeconds") as? Double ?? 20
         self.profile = profile
         self.cooldown = cooldown
         self.soundEnabled = defaults.object(forKey: "soundEnabled") as? Bool ?? true
         self.onboardingDone = defaults.bool(forKey: "onboardingDone")
         self.pipeline = MentionPipeline(matcher: NameMatcher(profile: profile, cooldown: cooldown))
+    }
 
+    convenience init() {
+        let options = LaunchOptions()
+        self.init(profile: NameProfile.load(from: options.defaults) ?? NameProfile(displayName: ""), launchOptions: options)
         Task {
             let status = await WhisperModel.status()
             guard modelState == .checking else { return }
@@ -166,6 +172,16 @@ final class AppModel {
         (resolvedEngine?.engine ?? profile.engine) == .whisper ? "Whisper" : "Apple"
     }
 
+    var quietDisabledReason: String? {
+        if quietMode.zoomMuted { return nil } // Always allow manual unmute during a lull.
+        if isPaused { return "Resume listening to use Quiet mode." }
+        if audioPermission == .denied { return "Allow Zoom audio access first." }
+        if captureError != nil { return "Resume listening to use Quiet mode." }
+        guard zoomAudioActive else { return "Available when Zoom plays audio." }
+        guard recognitionReady else { return "Waiting for speech recognition." }
+        return nil
+    }
+
     var statusLine: StatusLine {
         if audioPermission == .denied {
             return StatusLine(title: "Can't hear Zoom", detail: "Allow audio access in Settings…", isProblem: true,
@@ -173,6 +189,12 @@ final class AppModel {
         }
         if isPaused {
             return StatusLine(title: "Paused", detail: "Turn on to listen again", toggleOn: false, toggleEnabled: true)
+        }
+        let detail = alertsPermission == .allowed
+            ? "\(profile.orderedLanguages.map(\.displayName).joined(separator: ", ")) · \(engineName)"
+            : "Alerts are off. Mentions show only here."
+        if quietMode.zoomMuted {
+            return StatusLine(title: "Quiet - listening for your name", detail: detail, toggleOn: true, toggleEnabled: true)
         }
         if modelState == .needsRepair {
             return StatusLine(title: "Can't start Whisper", detail: "Repair speech model", isProblem: true,
@@ -201,14 +223,29 @@ final class AppModel {
                                   self?.reconcile()
                               }, toggleOn: true, toggleEnabled: true)
         }
-        let detail = alertsPermission == .allowed
-            ? "\(profile.orderedLanguages.map(\.displayName).joined(separator: ", ")) · \(engineName)"
-            : "Alerts are off. Mentions show only here."
         let title = tap != nil && zoomAudioActive ? "Listening to Zoom" : "Waiting for Zoom"
         return StatusLine(title: title, detail: detail, toggleOn: true, toggleEnabled: true)
     }
 
     // MARK: Actions
+
+    func setQuietMode(_ on: Bool) {
+        updateQuietMode(.userToggled(on: on))
+    }
+
+    private func updateQuietMode(_ event: QuietMode.Event) {
+        var next = quietMode
+        next.handle(event, listening: quietDisabledReason == nil)
+        guard next != quietMode, let tap else { return }
+        do {
+            try tap.setQuietMode(next)
+            quietMode = next
+        } catch {
+            // Destroy the tap if we cannot guarantee the requested playback state.
+            quietMode = .off
+            if let id = recovery.current { fail(id, .capture) }
+        }
+    }
 
     func setListening(_ on: Bool) {
         isPaused = !on
@@ -361,11 +398,10 @@ final class AppModel {
         }
     }
 
-    private func startListening() {
+    func startListening(tap: any ZoomCapture = ZoomAudioTap(), transcriber: (any Transcriber)? = nil) {
         let id = recovery.begin()
         listenTask = Task {
             guard recovery.accepts(id) else { return }
-            let tap = ZoomAudioTap()
             let bursts: AsyncStream<SpeechBurst>
             do {
                 bursts = try tap.start(processes: processes.ids)
@@ -392,11 +428,13 @@ final class AppModel {
             }
             let failure: SpeechFailure
             do {
-                var prepared: (any Transcriber)?
+                var prepared = transcriber
                 for await burst in bursts {
                     if prepared == nil { prepared = await prepareTranscriber(run: id) }
                     guard recovery.accepts(id) else { return }
                     guard let prepared else { stopRun(); return }
+                    recognitionReady = true
+                    zoomAudioActive = true
                     try await pipeline.run(transcriber: prepared, audio: burst.audio) { event in
                         await self.record(event, run: id)
                     }
@@ -440,6 +478,8 @@ final class AppModel {
 
     private func stopRun() {
         recovery.invalidate()
+        updateQuietMode(.listeningStopped)
+        recognitionReady = false
         healthTask?.cancel()
         healthTask = nil
         listenTask?.cancel()
@@ -451,6 +491,7 @@ final class AppModel {
 
     private func record(_ event: MentionEvent, run: UUID) {
         guard recovery.accepts(run) else { return }
+        updateQuietMode(.mention)
         recentMentions.insert(event, at: 0)
         if recentMentions.count > 5 { recentMentions.removeLast(recentMentions.count - 5) }
         highlight()

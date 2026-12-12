@@ -8,6 +8,8 @@ struct MenuView: View {
 
     var body: some View {
         let status = model.statusLine
+        let quietReason = model.quietDisabledReason
+        let quietHelp = "Zoom stays silent until someone says your name."
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Space.s3) {
                 Image(nsImage: model.glyph.image())
@@ -46,6 +48,32 @@ struct MenuView: View {
                     .opacity(0)
                     .accessibilityHidden(true)
             }
+
+            HStack(spacing: Space.s3) {
+                Image(systemName: "speaker.slash")
+                    .frame(width: 18, height: 18)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Quiet until my name").font(.body)
+                    Text(quietReason ?? quietHelp)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: Space.s2)
+                Toggle("Quiet until my name", isOn: Binding(
+                    get: { model.quietMode.zoomMuted }, set: { model.setQuietMode($0) }
+                ))
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .labelsHidden()
+                .accessibilityLabel("Quiet until my name")
+                .accessibilityHint(quietReason ?? quietHelp)
+                .disabled(quietReason != nil)
+            }
+            .padding(.vertical, Space.s2)
+            .padding(.horizontal, 14)
+            .help(quietHelp)
 
             Divider().padding(.horizontal, 14)
 

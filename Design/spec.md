@@ -145,6 +145,7 @@ Glyph 18 pt (same asset as menu bar, `text.primary`) · s3 · two lines · trail
 
 | Situation | Line 1 (`body`) | Line 2 (`meta`, secondary) | Toggle |
 |---|---|---|---|
+| Quiet mode armed | `Quiet - listening for your name` | same as listening | on |
 | Listening, Zoom audio active | `Listening to Zoom` | `{Languages, comma} · {Apple or Whisper}` | on |
 | Listening, Zoom not running / silent | `Waiting for Zoom` | same as above | on |
 | Paused | `Paused` | `Turn on to listen again` | off |
@@ -153,6 +154,9 @@ Glyph 18 pt (same asset as menu bar, `text.primary`) · s3 · two lines · trail
 | Alerts permission missing (but listening) | normal line 1 | `Alerts are off. Mentions show only here.` | on |
 
 Pause is not remembered across quits: app always launches listening (unless permission is missing).
+
+### Quiet until my name
+Place a second mini switch under the listening switch, with the same padding and a `speaker.slash` symbol. Use `Quiet until my name` above `Zoom stays silent until someone says your name.` When unavailable, disable the switch and show the reason in the second line. Keep the switch available to turn sound back on during a lull. A mention or the end of listening turns it off. Launch with it off.
 
 ### Recent mentions
 - Header `Recent mentions` (`meta`, semibold, secondary), padding 4 top / 2 bottom, 14 h.

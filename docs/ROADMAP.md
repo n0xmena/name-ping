@@ -44,7 +44,7 @@ Flow: Astra fixes in its own T3 worktree -> fresh read-only Astra review -> CHAN
 - [x] 28. Simplify engine/language selection.
 
 ## v0.2.0 - New features
-- [ ] **Quiet until my name**: one menu switch silences Zoom for you while NamePing keeps listening; sound returns on a mention, with banner + chime.
+- [x] **Quiet until my name**: one menu switch silences Zoom for you while NamePing keeps listening; sound returns on a mention, with banner + chime.
 
 ## Later
 - [ ] **Optional replay**: on a mention, replay the last ~10 s (memory only, never saved).
