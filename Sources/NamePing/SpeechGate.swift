@@ -52,31 +52,35 @@ final class SpeechGate {
     }
 
     private func process(_ samples: [Float]) {
-        let chunk = AudioChunk(samples: samples, startSample: position)
+        var chunk = AudioChunk(samples: samples, startSample: position)
         position += Int64(samples.count)
         if WhisperTranscriber.rms(samples) > 0.003 {
             lastSound = ProcessInfo.processInfo.systemUptime
             quietBlocks = 0
             if current == nil {
                 let burst = SpeechBurst()
-                for prior in preRoll { burst.input.yield(prior) }
-                preRoll.removeAll(keepingCapacity: true)
                 current = burst
                 started += 1
                 output.yield(burst)
             }
-        } else if current == nil {
-            preRoll.append(chunk)
-            if preRoll.count > 15 { preRoll.removeFirst() }
-            return
+            for prior in preRoll { current?.input.yield(prior) }
+            preRoll.removeAll(keepingCapacity: true)
         } else {
-            quietBlocks += 1
+            // Keep two seconds of tail for final words. Hold the idle engine for five
+            // minutes without submitting silence, retaining only the next pre-roll.
+            if current != nil { quietBlocks += 1 }
+            if quietBlocks == 5 * 60 * 50 {
+                current?.close()
+                current = nil
+            }
+            if current == nil || quietBlocks > 100 {
+                preRoll.append(chunk)
+                if preRoll.count > 15 { preRoll.removeFirst() }
+                return
+            }
+            chunk.endsUtterance = quietBlocks == 100
         }
         current?.input.yield(chunk)
-        if quietBlocks >= 100 {
-            current?.close()
-            current = nil
-        }
     }
 
     private func flush() {

@@ -46,8 +46,9 @@ struct WhisperWindows: Sendable {
                     buffer.append(contentsOf: remaining.prefix(n))
                     remaining = remaining.dropFirst(n)
                     fresh += n
-                    if fresh == step { emit(last: false) }
+                    if fresh == step { emit(last: chunk.endsUtterance && remaining.isEmpty) }
                 }
+                if chunk.endsUtterance { emit(last: true) }
             }
             if !Task.isCancelled { emit(last: true) }
             return dropped

@@ -145,6 +145,8 @@ public struct AudioChunk: Sendable {
 
     /// Capture position in the 16 kHz session timeline. Nil means contiguous synthetic input.
     public var startSample: Int64?
+    /// Finalize pending words before the gate suspends input during a quiet interval.
+    public var endsUtterance = false
 
     public init(samples: [Float], startSample: Int64? = nil) {
         self.startSample = startSample
