@@ -6,7 +6,7 @@ import NamePingAudio
 @MainActor
 protocol ZoomCapture: AnyObject {
     func start(processes: [AudioObjectID]) throws -> AsyncStream<SpeechBurst>
-    func checkHealth() -> (restart: Bool, active: Bool)
+    func checkHealth() -> (restart: Bool, active: Bool, lostAudio: Bool)
     func setQuietMode(_ mode: QuietMode) throws
     func stop()
 }
@@ -37,13 +37,13 @@ final class ZoomAudioTap {
     private var worker: CaptureWorker?
     private var health: CaptureHealth?
 
-    func checkHealth() -> (restart: Bool, active: Bool) {
+    func checkHealth() -> (restart: Bool, active: Bool, lostAudio: Bool) {
         let now = ProcessInfo.processInfo.systemUptime
-        guard let worker else { return (true, false) }
+        guard let worker else { return (true, false, false) }
         let count = Int(NPRingWritten(worker.ring))
         health?.heardSound(at: worker.lastSoundTime)
         let restart = health?.needsRestart(route: try? currentRoute(), callbacks: count, now: now) ?? true
-        return (restart, health?.active(at: now) ?? false)
+        return (restart, health?.active(at: now) ?? false, worker.lostAudio)
     }
 
     private func currentRoute() throws -> CaptureRoute {

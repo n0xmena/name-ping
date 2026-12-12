@@ -27,11 +27,14 @@ struct LaneInput<Element: Sendable>: Sendable {
 /// this one restarts. The next captured timestamp preserves the gap in the new analyzer.
 actor LaneSlot {
     private var lane: AppleLane
+    private let onStall: @Sendable (Bool) async -> Void
     private let replacement: @Sendable () async -> AppleLane?
     private var restarting: Task<AppleLane, Error>?
     private var closing = false
 
-    init(_ lane: AppleLane, replacement: @escaping @Sendable () async -> AppleLane?) {
+    init(_ lane: AppleLane, onStall: @escaping @Sendable (Bool) async -> Void,
+         replacement: @escaping @Sendable () async -> AppleLane?) {
+        self.onStall = onStall
         self.lane = lane
         self.replacement = replacement
     }
@@ -40,7 +43,8 @@ actor LaneSlot {
         guard !closing, restarting == nil else { return }
         do { try lane.send(chunk) }
         catch LaneInputError.overflow {
-            restarting = Task { [lane, replacement] in
+            restarting = Task { [lane, replacement, onStall] in
+                await onStall(true)
                 try await lane.finish(true)
                 try Task.checkCancellation()
                 guard let fresh = await replacement() else { throw SpeechFailure.ended }
@@ -62,6 +66,7 @@ actor LaneSlot {
             guard let task = restarting else { return }
             lane = try await task.value
             restarting = nil
+            await onStall(false)
         }
     }
 

@@ -4,6 +4,7 @@ import NamePingCore
 import Testing
 import os
 @testable import NamePing
+@testable import NamePingSpeech
 
 @Test func quietTapDescriptionPreservesZoomCapture() {
     let id = UUID()
@@ -23,7 +24,7 @@ private final class TestTap: ZoomCapture {
     var rejectUpdates = false
 
     func start(processes: [AudioObjectID]) throws -> AsyncStream<SpeechBurst> { gate.bursts }
-    func checkHealth() -> (restart: Bool, active: Bool) { (false, true) }
+    func checkHealth() -> (restart: Bool, active: Bool, lostAudio: Bool) { (false, true, gate.lostAudio) }
     func setQuietMode(_ mode: QuietMode) throws {
         if rejectUpdates { throw ZoomAudioTap.TapError.unsupportedFormat }
         changes.append(mode)
@@ -107,4 +108,47 @@ private final class TestTap: ZoomCapture {
     #expect(tap.changes == [.armed, .off] && model.quietMode == .off)
     #expect(model.recentMentions.count == 1)
     model.setListening(false)
+}
+
+private final class BehindDecoder: WhisperDecoding {
+    let started = OSAllocatedUnfairLock(initialState: false)
+    func free() {}
+    func transcribe(_ samples: [Float], languages: [Language]) async -> [WhisperContext.Segment]? {
+        started.withLock { $0 = true }
+        try? await Task.sleep(for: .seconds(5))
+        return []
+    }
+}
+
+@MainActor @Test(.timeLimit(.minutes(1))) func slowWhisperDropDisarmsQuietWithinOneWindow() async throws {
+    let model = AppModel(profile: NameProfile(displayName: "Ananya"), launchOptions: LaunchOptions())
+    let tap = TestTap()
+    let decoder = BehindDecoder()
+    let engine = WhisperTranscriber(options: .init()) { decoder }
+    model.startListening(tap: tap, transcriber: engine)
+    for _ in 0..<125 { tap.speak() }
+    while !decoder.started.withLock({ $0 }) { await Task.yield() }
+    model.setQuietMode(true)
+    #expect(model.quietMode == .armed)
+    // Fill the 12 buffered steps, then force the next window out during inference.
+    let start = ContinuousClock.now
+    for _ in 0..<13 {
+        for _ in 0..<125 { tap.speak() }
+        await Task.yield()
+    }
+    while !tap.stopped { await Task.yield() }
+    #expect(start.duration(to: .now) < .seconds(2.5))
+    #expect(model.captureError == SpeechFailure.degraded.localizedDescription)
+    #expect(tap.changes == [.armed, .off] && model.quietMode == .off)
+    model.setListening(false)
+}
+
+@Test func speechGateReportsLostAudio() {
+    let gate = SpeechGate()
+    let chunk = AudioChunk(samples: Array(repeating: 0.1, count: 320))
+    for _ in 0..<1500 { gate.feed(chunk) }
+    #expect(!gate.lostAudio)
+    gate.feed(chunk)
+    #expect(gate.lostAudio)
+    gate.finish()
 }

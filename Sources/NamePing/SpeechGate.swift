@@ -29,6 +29,7 @@ final class SpeechGate {
     private var pending: [Float] = []
     private var position: Int64 = 0
     private var quietBlocks = 0
+    private(set) var lostAudio = false
     private(set) var started = 0
     private(set) var lastSound = -TimeInterval.infinity
     var active: Bool { current != nil }
@@ -40,6 +41,7 @@ final class SpeechGate {
 
     func feed(_ chunk: AudioChunk) {
         if let start = chunk.startSample, start != position + Int64(pending.count) {
+            lostAudio = true
             flush()
             preRoll.removeAll()
             position = start
@@ -61,9 +63,9 @@ final class SpeechGate {
                 let burst = SpeechBurst()
                 current = burst
                 started += 1
-                output.yield(burst)
+                if case .dropped = output.yield(burst) { lostAudio = true }
             }
-            for prior in preRoll { current?.input.yield(prior) }
+            for prior in preRoll { submit(prior) }
             preRoll.removeAll(keepingCapacity: true)
         } else {
             // Keep two seconds of tail for final words. Hold the idle engine for five
@@ -80,7 +82,11 @@ final class SpeechGate {
             }
             chunk.endsUtterance = quietBlocks == 100
         }
-        current?.input.yield(chunk)
+        submit(chunk)
+    }
+
+    private func submit(_ chunk: AudioChunk) {
+        if case .dropped = current?.input.yield(chunk) { lostAudio = true }
     }
 
     private func flush() {

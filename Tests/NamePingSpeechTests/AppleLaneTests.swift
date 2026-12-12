@@ -71,7 +71,8 @@ private func appleLaneFailureClosesInputsAndRecovers(_ fault: Fault) async throw
     let pending = LaneInput<Int>()
     var slow = try #require(stalled.lane(nil))
     slow.send = { chunk in try pending.send(Int(chunk.startSample!)) }
-    let slot = LaneSlot(slow) { replacement.lane(nil) }
+    let (changes, report) = AsyncStream.makeStream(of: Bool.self)
+    let slot = LaneSlot(slow, onStall: { report.yield($0) }) { replacement.lane(nil) }
     let fast = LaneInput<Int64>()
     var consumer = fast.stream.makeAsyncIterator()
     let (results, output) = TranscriptStream.makeStream()
@@ -95,6 +96,10 @@ private func appleLaneFailureClosesInputsAndRecovers(_ fault: Fault) async throw
     output.finish()
     var recovered = 0
     for try await _ in results { recovered += 1 }
+    report.finish()
+    var stalledStates = [Bool]()
+    for await state in changes { stalledStates.append(state) }
+    #expect(stalledStates == [true, false])
     #expect(stalled.counts[1] == 1)
     #expect(recovered >= 8889)
     pending.finish()

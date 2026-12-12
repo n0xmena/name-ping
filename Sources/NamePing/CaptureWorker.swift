@@ -24,6 +24,7 @@ final class CaptureWorker: @unchecked Sendable {
         timer.resume()
     }
 
+    var lostAudio: Bool { NPRingOverruns(ring) > 0 || queue.sync { gate.lostAudio } }
     var lastSoundTime: TimeInterval { queue.sync { gate.lastSound } }
 
     func stop() {

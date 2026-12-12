@@ -61,6 +61,7 @@ final class AppModel {
     private(set) var onboardingDone: Bool
     private(set) var isPaused = false
     private(set) var quietMode: QuietMode = .off
+    private var stalledLocales: Set<String> = []
     private var recognitionReady = false
     private(set) var zoomRunning = false
     /// Zoom's tapped audio had sound in the last few seconds.
@@ -176,6 +177,7 @@ final class AppModel {
         if quietMode.zoomMuted { return nil } // Always allow manual unmute during a lull.
         if isPaused { return "Resume listening to use Quiet mode." }
         if audioPermission == .denied { return "Allow Zoom audio access first." }
+        if !stalledLocales.isEmpty { return SpeechFailure.degraded.localizedDescription }
         if captureError != nil { return "Resume listening to use Quiet mode." }
         guard zoomAudioActive else { return "Available when Zoom plays audio." }
         guard recognitionReady else { return "Waiting for speech recognition." }
@@ -222,6 +224,10 @@ final class AppModel {
                                   self?.stopListening()
                                   self?.reconcile()
                               }, toggleOn: true, toggleEnabled: true)
+        }
+        if !stalledLocales.isEmpty {
+            return StatusLine(title: SpeechFailure.degraded.localizedDescription, detail: "Restarting Apple Speech…",
+                              isProblem: true, toggleOn: true, toggleEnabled: true)
         }
         let title = tap != nil && zoomAudioActive ? "Listening to Zoom" : "Waiting for Zoom"
         return StatusLine(title: title, detail: detail, toggleOn: true, toggleEnabled: true)
@@ -419,6 +425,10 @@ final class AppModel {
                     guard let self, self.recovery.accepts(id), self.tap === tap else { return }
                     let status = tap.checkHealth()
                     self.zoomAudioActive = status.active
+                    if status.lostAudio {
+                        self.fail(id, .speech(.degraded))
+                        return
+                    }
                     if status.restart {
                         self.stopRun()
                         self.reconcile()
@@ -462,7 +472,9 @@ final class AppModel {
                     guard recovery.accepts(run) else { return nil }
                     try await AppleTranscriber.installAssets(for: locale)
                 }
-                return AppleTranscriber(locales: resolved.appleLocales, hints: profile.allNames)
+                return AppleTranscriber(locales: resolved.appleLocales, hints: profile.allNames) { [weak self] locale, stalled in
+                    await self?.laneChanged(locale, stalled: stalled, run: run)
+                }
             }
             guard recovery.accepts(run) else { return nil }
             let model = try await downloadWhisperModel()
@@ -470,6 +482,16 @@ final class AppModel {
         } catch {
             if !Task.isCancelled { fail(run, resolved.engine == .apple ? .assets : .download) }
             return nil
+        }
+    }
+
+    private func laneChanged(_ locale: String, stalled: Bool, run: UUID) {
+        guard recovery.accepts(run) else { return }
+        if stalled {
+            stalledLocales.insert(locale)
+            updateQuietMode(.listeningStopped)
+        } else {
+            stalledLocales.remove(locale)
         }
     }
 
@@ -482,6 +504,7 @@ final class AppModel {
     private func stopRun() {
         recovery.invalidate()
         updateQuietMode(.listeningStopped)
+        stalledLocales.removeAll()
         recognitionReady = false
         healthTask?.cancel()
         healthTask = nil

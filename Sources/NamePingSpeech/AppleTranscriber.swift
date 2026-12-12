@@ -8,18 +8,22 @@ import Speech
 @available(macOS 26, *)
 public final class AppleTranscriber: Transcriber, @unchecked Sendable {
     private let locales: [Locale]
+    private let onStall: @Sendable (String, Bool) async -> Void
     private let makeLane: @Sendable (Locale) async -> AppleLane?
     private let lock = NSLock()
     private var task: Task<Void, Never>?
 
     /// `hints`: words to bias recognition toward (the user's name and variants).
-    public init(locales: [Locale], hints: [String] = []) {
+    public init(locales: [Locale], hints: [String] = [],
+                onStall: @escaping @Sendable (String, Bool) async -> Void = { _, _ in }) {
+        self.onStall = onStall
         self.locales = locales
         self.makeLane = { await AppleLane.live(locale: $0, hints: hints) }
     }
 
     init(locales: [Locale], makeLane: @escaping @Sendable (Locale) async -> AppleLane?) {
         self.locales = locales
+        self.onStall = { _, _ in }
         self.makeLane = makeLane
     }
 
@@ -33,7 +37,7 @@ public final class AppleTranscriber: Transcriber, @unchecked Sendable {
 
     public func start(audio: AsyncStream<AudioChunk>) -> TranscriptStream {
         let (stream, continuation) = TranscriptStream.makeStream()
-        let (locales, makeLane) = (locales, makeLane)
+        let (locales, makeLane, onStall) = (locales, makeLane, onStall)
         let task = Task {
             var lanes: [(String, LaneSlot)] = []
             do {
@@ -41,7 +45,9 @@ public final class AppleTranscriber: Transcriber, @unchecked Sendable {
                 for locale in locales {
                     try Task.checkCancellation()
                     guard let lane = await makeLane(locale) else { throw SpeechFailure.appleLocale(locale.identifier) }
-                    lanes.append((locale.identifier, LaneSlot(lane) { await makeLane(locale) }))
+                    lanes.append((locale.identifier, LaneSlot(lane, onStall: {
+                        await onStall(locale.identifier, $0)
+                    }) { await makeLane(locale) }))
                     do { try await lane.start() }
                     catch { throw SpeechFailure.appleLocale(locale.identifier) }
                 }
