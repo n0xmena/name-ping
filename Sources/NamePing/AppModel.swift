@@ -101,7 +101,10 @@ final class AppModel {
         })
         // ggml's Metal backend aborts at exit if a whisper context is still alive.
         observers.append(app.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.stopListening() }
+            MainActor.assumeIsolated {
+                self?.stopListening()
+                self?.notifier.clearMentions()
+            }
             WhisperTranscriber.releaseAll()
         })
 

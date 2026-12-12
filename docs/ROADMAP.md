@@ -8,7 +8,7 @@ Flow: Astra fixes in its own T3 worktree -> fresh read-only Astra review -> CHAN
 ## v0.2.0 - Fixes (from Astra review 1)
 
 ### Critical
-- [ ] 1. Notifications must not outlive the app: no meeting speech in Notification Center; clear old mention notifications.
+- [x] 1. Notifications must not outlive the app: no meeting speech in Notification Center; clear old mention notifications.
 
 ### High
 - [ ] 2. Capture only the real Zoom app and its own audio helpers.

@@ -37,7 +37,7 @@ Install once, set up once, then it runs by itself during every Zoom call.
   - The menu reads **Waiting for Zoom** until the meeting plays sound, then **Listening to Zoom**.
   - When Zoom quits, NamePing stops listening.
 - **When someone says your name:**
-  - You get a banner (`Someone said "Anu"` · Zoom · the words around it) and a chime. Click the banner to jump back to Zoom.
+  - You get a banner (`Someone said your name`) and a chime. Click the banner to jump back to Zoom.
   - The menu-bar icon turns solid for about 10 seconds.
   - The menu keeps the last 5 mentions until you quit.
 - **Pause any time** with the switch in the menu (or ⌘P while it's open). Pause isn't remembered: NamePing always starts listening on launch.

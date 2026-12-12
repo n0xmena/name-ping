@@ -6,29 +6,30 @@ import UserNotifications
 @MainActor
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     func activate() {
+        clearMentions()
         AlertsPermission.center?.delegate = self
+    }
+
+    // Mentions are the only notifications this app produces. Include legacy requests.
+    func clearMentions() {
+        AlertsPermission.center?.removeAllPendingNotificationRequests()
+        AlertsPermission.center?.removeAllDeliveredNotifications()
     }
 
     func notify(_ event: MentionEvent, playSound: Bool) {
         guard let center = AlertsPermission.center else { return }
-        let content = UNMutableNotificationContent()
-        content.title = "Someone said “\(event.matchedVariant)”"
-        content.subtitle = "Zoom"
-        content.body = Self.quoted(event.snippet, limit: 120)
-        content.sound = playSound ? .default : nil
-        content.threadIdentifier = "mentions"
-        content.interruptionLevel = .active
+        let content = Self.content(for: event, playSound: playSound)
         center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 
-    /// “…snippet…” in curly quotes, cut to about `limit` characters.
-    static func quoted(_ snippet: String, limit: Int) -> String {
-        var text = snippet
-        if text.count > limit - 2 {
-            text = String(text.prefix(limit - 3)).trimmingCharacters(in: .whitespaces)
-            if !text.hasSuffix("…") { text += "…" }
-        }
-        return "“\(text)”"
+    nonisolated static func content(for _: MentionEvent, playSound: Bool) -> UNNotificationContent {
+        let content = UNMutableNotificationContent()
+        content.title = "Someone said your name"
+        content.body = "In Zoom. Open NamePing to see what was said."
+        content.sound = playSound ? .default : nil
+        content.threadIdentifier = "mentions"
+        content.interruptionLevel = .active
+        return content
     }
 
     nonisolated func userNotificationCenter(

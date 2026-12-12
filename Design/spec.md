@@ -175,16 +175,16 @@ Standard `Settings` scene, 2 tabs re-using onboarding content: **Name** (screen 
 ## 4. Notification banner
 
 `UNMutableNotificationContent`:
-| Field | Format | Example |
-|---|---|---|
-| title | `Someone said “{matchedVariant}”` | Someone said “Anu” |
-| subtitle | `Zoom` | Zoom |
-| body | same snippet as the menu row, plain text (no bold), max ~120 chars | “…I think Anu already sent the doc to everyone…” |
-| sound | `.default` | |
-| threadIdentifier | `mentions` | |
-| interruptionLevel | `.active` | |
+| Field | Value |
+|---|---|
+| title | `Someone said your name` |
+| body | `In Zoom. Open NamePing to see what was said.` |
+| sound | `.default` if enabled |
+| threadIdentifier | `mentions` |
+| interruptionLevel | `.active` |
 
-- `{matchedVariant}` = the entry from the user's list that matched (shows what was heard, so mishearings are visible).
+- Keep all speech and name variants in the menu only. Leave subtitle and userInfo empty.
+- Clear pending and delivered alerts on launch and quit.
 - One banner per match; suppress a repeat of the **same variant within 20 s** (one sentence often triggers twice).
 - Click on banner → bring Zoom to front (`us.zoom.xos`). If Zoom isn't running, do nothing.
 - Notifications are shown even when the app is frontmost (`willPresent` → `[.banner, .sound]`).
