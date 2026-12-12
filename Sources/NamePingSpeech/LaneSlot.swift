@@ -1,0 +1,78 @@
+import NamePingCore
+
+enum LaneInputError: Error { case overflow, terminated }
+
+/// Capture delivers 20 ms blocks. Two seconds is the maximum queued for one analyzer.
+struct LaneInput<Element: Sendable>: Sendable {
+    let stream: AsyncStream<Element>
+    private let input: AsyncStream<Element>.Continuation
+
+    init() {
+        (stream, input) = AsyncStream.makeStream(of: Element.self, bufferingPolicy: .bufferingOldest(100))
+    }
+
+    func send(_ value: Element) throws {
+        switch input.yield(value) {
+        case .enqueued: return
+        case .dropped: throw LaneInputError.overflow
+        case .terminated: throw LaneInputError.terminated
+        @unknown default: throw LaneInputError.terminated
+        }
+    }
+
+    func finish() { input.finish() }
+}
+
+/// Replace only the backed-up analyzer. The other locales keep receiving live audio while
+/// this one restarts. The next captured timestamp preserves the gap in the new analyzer.
+actor LaneSlot {
+    private var lane: AppleLane
+    private let replacement: @Sendable () async -> AppleLane?
+    private var restarting: Task<AppleLane, Error>?
+    private var closing = false
+
+    init(_ lane: AppleLane, replacement: @escaping @Sendable () async -> AppleLane?) {
+        self.lane = lane
+        self.replacement = replacement
+    }
+
+    func send(_ chunk: AudioChunk) throws {
+        guard !closing, restarting == nil else { return }
+        do { try lane.send(chunk) }
+        catch LaneInputError.overflow {
+            restarting = Task { [lane, replacement] in
+                try await lane.finish(true)
+                try Task.checkCancellation()
+                guard let fresh = await replacement() else { throw SpeechFailure.ended }
+                do {
+                    try await fresh.start()
+                    return fresh
+                } catch {
+                    try? await fresh.finish(true)
+                    throw error
+                }
+            }
+        }
+    }
+
+    func results(_ output: TranscriptStream.Continuation) async throws {
+        while !Task.isCancelled {
+            do { try await lane.results(output) }
+            catch { if restarting == nil { throw error } }
+            guard let task = restarting else { return }
+            lane = try await task.value
+            restarting = nil
+        }
+    }
+
+    func finish(_ cancel: Bool) async throws {
+        closing = true
+        if let task = restarting {
+            if cancel { task.cancel() }
+            let fresh = try await task.value
+            try await fresh.finish(cancel)
+        } else {
+            try await lane.finish(cancel)
+        }
+    }
+}

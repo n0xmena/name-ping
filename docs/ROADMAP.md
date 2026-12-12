@@ -31,7 +31,7 @@ Flow: Astra fixes in its own T3 worktree -> fresh read-only Astra review -> CHAN
 - [x] 17. Cancelling the Whisper download stays cancelled.
 - [x] 18. One clear retry policy; show actionable errors in the menu.
 - [x] 19. Save battery: idle when Zoom is silent.
-- [ ] 20. Bounded memory per Apple speech language.
+- [x] 20. Bounded memory per Apple speech language.
 - [ ] 21. Safe quit while the Whisper model is loading.
 - [ ] 22. Ignore late events from a stopped session.
 - [ ] 23. Safe model download when retried or run twice.

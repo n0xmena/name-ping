@@ -65,3 +65,41 @@ private func appleLaneFailureClosesInputsAndRecovers(_ fault: Fault) async throw
     for try await _ in retry.start(audio: fresh) { count += 1 }
     #expect(count == 1 && restored.counts == [1, 1])
 }
+
+@Test(.timeLimit(.minutes(1))) func stalledLaneRestartsWithoutBlockingHealthyLane() async throws {
+    let stalled = LaneProbe(), replacement = LaneProbe()
+    let pending = LaneInput<Int>()
+    var slow = try #require(stalled.lane(nil))
+    slow.send = { chunk in try pending.send(Int(chunk.startSample!)) }
+    let slot = LaneSlot(slow) { replacement.lane(nil) }
+    let fast = LaneInput<Int64>()
+    var consumer = fast.stream.makeAsyncIterator()
+    let (results, output) = TranscriptStream.makeStream()
+    let reader = Task { try await slot.results(output) }
+    let chunk = AudioChunk(samples: Array(repeating: 0, count: 320))
+    for i in 0..<9000 {
+        var next = chunk
+        next.startSample = Int64(i * 320)
+        try fast.send(next.startSample!)
+        #expect(await consumer.next() == next.startSample)
+        try await slot.send(next)
+        if i == 110 {
+            while replacement.counts[0] == 0 {
+                try await slot.send(next)
+                await Task.yield()
+            }
+        }
+    }
+    try await slot.finish(false)
+    try await reader.value
+    output.finish()
+    var recovered = 0
+    for try await _ in results { recovered += 1 }
+    #expect(stalled.counts[1] == 1)
+    #expect(recovered >= 8889)
+    pending.finish()
+    var positions: [Int] = []
+    for await position in pending.stream { positions.append(position) }
+    #expect(positions.count == 100 && positions.last == 99 * 320)
+    #expect(throws: LaneInputError.terminated) { try pending.send(1) }
+}

@@ -43,13 +43,13 @@ public final class AppleTranscriber: Transcriber, @unchecked Sendable {
         let (stream, continuation) = TranscriptStream.makeStream()
         let (locales, makeLane) = (locales, makeLane)
         let task = Task {
-            var lanes: [(String, AppleLane)] = []
+            var lanes: [(String, LaneSlot)] = []
             do {
                 guard !locales.isEmpty else { throw SpeechFailure.ended }
                 for locale in locales {
                     try Task.checkCancellation()
                     guard let lane = await makeLane(locale) else { throw SpeechFailure.appleLocale(locale.identifier) }
-                    lanes.append((locale.identifier, lane))
+                    lanes.append((locale.identifier, LaneSlot(lane) { await makeLane(locale) }))
                     do { try await lane.start() }
                     catch { throw SpeechFailure.appleLocale(locale.identifier) }
                 }
@@ -73,7 +73,7 @@ public final class AppleTranscriber: Transcriber, @unchecked Sendable {
         case inputEnded, resultsEnded(String), failed(String)
     }
 
-    private static func recognize(lanes: [(String, AppleLane)], audio: AsyncStream<AudioChunk>,
+    private static func recognize(lanes: [(String, LaneSlot)], audio: AsyncStream<AudioChunk>,
                                   output: TranscriptStream.Continuation) async -> SpeechFailure? {
         await withTaskGroup(of: Completion.self) { group in
             for (id, lane) in lanes {
@@ -86,7 +86,7 @@ public final class AppleTranscriber: Transcriber, @unchecked Sendable {
                 for await chunk in audio {
                     guard !Task.isCancelled else { break }
                     for (id, lane) in lanes {
-                        do { try lane.send(chunk) }
+                        do { try await lane.send(chunk) }
                         catch { return .failed(id) }
                     }
                 }
@@ -144,13 +144,13 @@ struct AppleLane: Sendable {
             context.contextualStrings[.general] = hints
             try? await analyzer.setContext(context)
         }
-        let (inputs, input) = AsyncStream.makeStream(of: AnalyzerInput.self)
+        let input = LaneInput<AnalyzerInput>()
         return Self(start: {
-            try await analyzer.start(inputSequence: inputs)
+            try await analyzer.start(inputSequence: input.stream)
         }, send: { chunk in
-            if let buffer = converter.convert(chunk),
-               case .terminated = input.yield(AnalyzerInput(buffer: buffer)) {
-                throw SpeechFailure.appleLocale(locale.identifier)
+            if let buffer = converter.convert(chunk) {
+                let time = chunk.startSample.map { CMTime(value: $0, timescale: 16_000) }
+                try input.send(AnalyzerInput(buffer: buffer, bufferStartTime: time))
             }
         }, results: { output in
             for try await result in module.results {
