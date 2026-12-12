@@ -23,7 +23,7 @@ public struct NameMatcher: Sendable {
     public var minFuzzyLength: Int
 
     private var variants: [(name: String, words: [String])] = []
-    private var lastFiredAt: Date?
+    private var lastFiredAt: [String: Date] = [:]
     private var tails: [String: (text: String, end: TimeInterval)] = [:]
     private var handledRanges: [ClosedRange<TimeInterval>] = []
 
@@ -102,8 +102,9 @@ public struct NameMatcher: Sendable {
         handledRanges.append(range)
         if handledRanges.count > 32 { handledRanges.removeFirst() }
 
-        if let last = lastFiredAt, now.timeIntervalSince(last) < cooldown { return nil }
-        lastFiredAt = now
+        let key = Self.normalize(match.variant)
+        if let last = lastFiredAt[key], now.timeIntervalSince(last) < cooldown { return nil }
+        lastFiredAt[key] = now
 
         let heard = text[words[match.wordRange.lowerBound].startIndex..<words[match.wordRange.upperBound - 1].endIndex]
         return MentionEvent(

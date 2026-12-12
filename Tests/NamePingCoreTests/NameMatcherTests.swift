@@ -118,11 +118,13 @@ private func seg(_ text: String, _ start: TimeInterval, _ end: TimeInterval, fin
         #expect(split.snippet == "…Hey, an Anya, can you share your…")
     }
 
-    @Test func profileUpdateKeepsCooldown() {
+    @Test func profileUpdateKeepsOnlyMatchingVariantCooldown() {
         let m = Harness(NameMatcher(profile: profile))
         #expect(m.process(seg("ananya", 0, 1), now: t0) != nil)
         m.update(profile: NameProfile(displayName: "Priya"))
-        #expect(m.process(seg("priya", 5, 6), now: t0 + 5) == nil)
+        #expect(m.process(seg("priya", 5, 6), now: t0 + 5) != nil)
+        m.update(profile: NameProfile(displayName: "PRIYA"))
+        #expect(m.process(seg("Priya", 9, 10), now: t0 + 9) == nil)
         #expect(m.process(seg("ananya", 30, 31), now: t0 + 30) == nil)
         #expect(m.process(seg("priya", 30, 31), now: t0 + 31) != nil)
     }
@@ -272,4 +274,12 @@ private final class InMemoryDefaults: UserDefaults, @unchecked Sendable {
         m.process(seg("Ananya", $0, $0 + 5), now: t0 + $0) != nil
     }
     #expect(fired == [0, 20])
+}
+
+@Test func cooldownFollowsVariantButRevisionsShareOccurrence() {
+    let m = Harness(NameMatcher(profile: profile))
+    #expect(m.process(seg("Ananya", 0, 1), now: t0) != nil)
+    #expect(m.process(seg("Anu here", 10, 11, final: false), now: t0 + 10) != nil)
+    #expect(m.process(seg("ANU", 14, 15), now: t0 + 14) == nil)
+    #expect(m.process(seg("Ananya here", 10, 11.5), now: t0 + 21) == nil)
 }

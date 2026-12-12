@@ -24,7 +24,7 @@ Flow: Astra fixes in its own T3 worktree -> fresh read-only Astra review -> CHAN
 ### Medium
 - [x] 11. Catch names split across two transcript pieces.
 - [x] 12. Overlapping transcript windows no longer block later mentions.
-- [ ] 13. Cooldown per name variant, as in the design spec.
+- [x] 13. Cooldown per name variant, as in the design spec.
 - [ ] 14. Wait for a stable word before alerting (no "Ann" from "Anna").
 - [ ] 15. No false matches from joined words ("part in" -> "Martin").
 - [ ] 16. Hindi/Bengali spelling variants (ZWJ/ZWNJ, nasal forms) match.
