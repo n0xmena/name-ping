@@ -424,6 +424,7 @@ final class AppModel {
                         self.reconcile()
                         return
                     }
+                    self.recovery.captureHealthy(id, now: ProcessInfo.processInfo.systemUptime)
                 }
             }
             let failure: SpeechFailure

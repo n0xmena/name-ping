@@ -25,16 +25,24 @@ import Testing
     #expect(recovery.current == next)
 }
 
-@MainActor @Test func retriesAreBoundedUntilExplicitReset() {
-    let recovery = EngineRecovery()
-    var attempts: [Bool] = []
-    for _ in 0..<4 {
-        attempts.append(recovery.finish(recovery.begin(), failure: .speech(.ended)) {})
+@MainActor @Test func transientRetriesContinueAndResetAfterHealthyCapture() async {
+    var delays: [Duration] = []
+    let recovery = EngineRecovery { delays.append($0) }
+    func fail(_ id: UUID) async {
+        let retry = recovery.finish(id, failure: .speech(.ended)) {}
+        #expect(retry)
+        recovery.schedule {}
+        while !recovery.canStart { await Task.yield() }
     }
-    #expect(attempts == [true, true, true, false])
-    #expect(recovery.exhausted)
-    recovery.reset()
-    #expect(!recovery.exhausted && recovery.problem == nil)
+    for _ in 0..<6 { await fail(recovery.begin()) }
+    #expect(delays == [2, 4, 8, 16, 32, 60].map { Duration.seconds($0) })
+    for _ in 0..<6 {
+        let id = recovery.begin()
+        recovery.captureHealthy(id, now: 10)
+        recovery.captureHealthy(id, now: 70)
+        await fail(id)
+        #expect(delays.last == .seconds(2))
+    }
 }
 
 @MainActor @Test func retryPolicyGatesEventsAndCancelsOnPause() async {
