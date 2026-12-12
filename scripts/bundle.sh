@@ -29,36 +29,8 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 
-cat > "$APP/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleIdentifier</key>
-    <string>dev.nameping.app</string>
-    <key>CFBundleName</key>
-    <string>NamePing</string>
-    <key>CFBundleDisplayName</key>
-    <string>NamePing</string>
-    <key>CFBundleIconFile</key>
-    <string>AppIcon</string>
-    <key>CFBundleExecutable</key>
-    <string>NamePing</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
-    <key>CFBundleVersion</key>
-    <string>1</string>
-    <key>LSMinimumSystemVersion</key>
-    <string>14.2</string>
-    <key>LSUIElement</key>
-    <true/>
-    <key>NSAudioCaptureUsageDescription</key>
-    <string>NamePing listens to Zoom's audio, on this Mac only, to alert you when someone says your name. Audio is never saved or sent anywhere.</string>
-</dict>
-</plist>
-PLIST
+# Info.plist is checked in; its CFBundleShortVersionString is the single source of the app version.
+cp Support/Info.plist "$APP/Contents/Info.plist"
 
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 codesign --force --sign - "$APP/Contents/Frameworks/whisper.framework"

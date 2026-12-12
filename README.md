@@ -56,7 +56,21 @@ A macOS menu-bar app that taps you on the shoulder when someone says your name i
 
 ## Install
 
-Prebuilt releases: **coming later**. For now, build from source. The Command Line Tools are enough; Xcode is not needed.
+### Download the DMG
+
+1. Download `NamePing-<version>.dmg` from this repo's Releases page. No release is published yet; until then, build the DMG yourself with `scripts/make-dmg.sh` (see below).
+2. Open the DMG and drag **NamePing** onto **Applications**.
+3. Open NamePing from Applications.
+
+**First launch of an unsigned build:**
+- macOS will say it can't verify the developer.
+- Click **Done**, then go to *System Settings → Privacy & Security*, scroll to *Security* and click **Open Anyway** next to NamePing. Confirm with your password.
+- Why: this build is ad-hoc signed, not signed with an Apple Developer ID or notarized, so Gatekeeper can't check who made it.
+- You only need to do this once.
+
+### Build from source
+
+The Command Line Tools are enough; Xcode is not needed.
 
 ```sh
 xcode-select --install            # if you don't have the Command Line Tools yet
@@ -69,6 +83,11 @@ open /Applications/NamePing.app
 
 - The first build downloads the whisper.cpp XCFramework (a SwiftPM binary target) from GitHub.
 - The app is ad-hoc signed. After rebuilding, macOS may ask for permissions again.
+- Make the DMG yourself: `scripts/make-dmg.sh` → `dist/NamePing-<version>.dmg`.
+  - The version comes from `CFBundleShortVersionString` in `Support/Info.plist`.
+  - With `SIGN_IDENTITY="Developer ID Application: …"` set, it signs the app (hardened runtime) and the DMG.
+  - Adding `NOTARY_PROFILE=<keychain profile from xcrun notarytool store-credentials>` also notarizes and staples it.
+  - Credentials stay in your keychain, never in the repo.
 - Optional end-to-end speech check (synthesizes test clips with `say`, offline after the model download): `NAMEPING_E2E=1 scripts/test.sh --filter EndToEnd`
 
 ## First run

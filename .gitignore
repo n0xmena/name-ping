@@ -37,3 +37,6 @@ credentials.json
 
 # macOS
 .DS_Store
+
+# Release artifacts (DMGs)
+dist/
