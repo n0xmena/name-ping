@@ -1,4 +1,5 @@
 import Foundation
+import os
 import NamePingCore
 import Testing
 @testable import NamePingSpeech
@@ -68,7 +69,8 @@ private func appleLaneFailureClosesInputsAndRecovers(_ fault: Fault) async throw
 
 @Test(.timeLimit(.minutes(1))) func stalledLaneRestartsWithoutBlockingHealthyLane() async throws {
     let stalled = LaneProbe(), replacement = LaneProbe()
-    let pending = LaneInput<Int>()
+    let time = OSAllocatedUnfairLock(initialState: 0)
+    let pending = LaneInput<Int>(now: { time.withLock { Double($0) / 50 } })
     var slow = try #require(stalled.lane(nil))
     slow.send = { chunk in try pending.send(Int(chunk.startSample!)) }
     let (changes, report) = AsyncStream.makeStream(of: Bool.self)
@@ -83,6 +85,7 @@ private func appleLaneFailureClosesInputsAndRecovers(_ fault: Fault) async throw
         next.startSample = Int64(i * 320)
         try fast.send(next.startSample!)
         #expect(await consumer.next() == next.startSample)
+        time.withLock { $0 = i }
         try await slot.send(next)
         if i == 110 {
             while replacement.counts[0] == 0 {
@@ -105,6 +108,27 @@ private func appleLaneFailureClosesInputsAndRecovers(_ fault: Fault) async throw
     pending.finish()
     var positions: [Int] = []
     for await position in pending.stream { positions.append(position) }
-    #expect(positions.count == 100 && positions.last == 99 * 320)
+    #expect(positions.count == 101 && positions.last == 100 * 320)
     #expect(throws: LaneInputError.terminated) { try pending.send(1) }
+}
+
+@Test func appleLaneDrainsFiveSecondStartupBacklogWithoutRestart() async throws {
+    let queue = LaneInput<Int>()
+    var lane = try #require(LaneProbe().lane(nil))
+    lane.send = { try queue.send(Int($0.startSample!)) }
+    let slot = LaneSlot(lane, onStall: { _ in Issue.record("Unexpected stall") }) {
+        Issue.record("Unexpected restart")
+        return nil
+    }
+    for i in 0..<250 {
+        try await slot.send(AudioChunk(samples: [], startSample: Int64(i * 320)))
+    }
+    queue.finish()
+    var received: [Int] = []
+    for await position in queue.stream {
+        try await Task.sleep(for: .milliseconds(4))
+        received.append(position)
+    }
+    try await slot.finish(false)
+    #expect(received == (0..<250).map { $0 * 320 })
 }

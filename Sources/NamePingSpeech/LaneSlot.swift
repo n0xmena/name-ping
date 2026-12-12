@@ -1,19 +1,32 @@
+import Foundation
 import NamePingCore
+import os
 
 enum LaneInputError: Error { case overflow, terminated }
 
-/// Capture delivers 20 ms blocks. Two seconds is the maximum queued for one analyzer.
+/// Allow the whole startup burst (30 s of 20 ms blocks). A falling free-slot count
+/// on every send means the analyzer has consumed nothing since the previous send.
 struct LaneInput<Element: Sendable>: Sendable {
     let stream: AsyncStream<Element>
     private let input: AsyncStream<Element>.Continuation
 
-    init() {
-        (stream, input) = AsyncStream.makeStream(of: Element.self, bufferingPolicy: .bufferingOldest(100))
+    private let now: @Sendable () -> TimeInterval
+    private let progress = OSAllocatedUnfairLock(initialState: (remaining: 0, lastRead: 0.0))
+
+    init(now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+        self.now = now
+        (stream, input) = AsyncStream.makeStream(of: Element.self, bufferingPolicy: .bufferingOldest(1500))
     }
 
     func send(_ value: Element) throws {
         switch input.yield(value) {
-        case .enqueued: return
+        case .enqueued(let remaining):
+            let time = now()
+            try progress.withLock { state in
+                if remaining >= state.remaining { state.lastRead = time }
+                state.remaining = remaining
+                if time - state.lastRead >= 2 { throw LaneInputError.overflow }
+            }
         case .dropped: throw LaneInputError.overflow
         case .terminated: throw LaneInputError.terminated
         @unknown default: throw LaneInputError.terminated
