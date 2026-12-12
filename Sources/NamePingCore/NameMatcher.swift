@@ -78,16 +78,33 @@ public struct NameMatcher: Sendable {
         }
         guard let match = candidate else { return nil }
 
-        let range = segment.start...max(segment.start, segment.end)
-        let alreadyHandled = handledRanges.contains { Self.overlaps($0, range) }
+        let words = Self.words(in: text)
+        let range: ClosedRange<TimeInterval>
+        if segment.wordTimes.count == words.count {
+            let times = segment.wordTimes[match.wordRange]
+            range = times.map(\.lowerBound).min()!...times.map(\.upperBound).max()!
+        } else {
+            // Whisper supplies segment times. Anchor long windows at the matching word,
+            // and cap the revision span so overlapping windows cannot chain indefinitely.
+            let duration = max(0, segment.end - segment.start)
+            let offset = duration > 2 ? duration * Double(match.wordRange.lowerBound) / Double(words.count) : 0
+            let start = segment.start + offset
+            range = start...(start + min(2, duration - offset))
+        }
+        if let index = handledRanges.firstIndex(where: { Self.overlaps($0, range) }) {
+            let anchor = handledRanges[index].lowerBound
+            if abs(range.lowerBound - anchor) <= 0.15 {
+                let end = min(anchor + 2, max(handledRanges[index].upperBound, range.upperBound))
+                handledRanges[index] = anchor...end
+            }
+            return nil
+        }
         handledRanges.append(range)
-        if handledRanges.count > 32 { handledRanges.removeFirst(handledRanges.count - 32) }
-        if alreadyHandled { return nil }
+        if handledRanges.count > 32 { handledRanges.removeFirst() }
 
         if let last = lastFiredAt, now.timeIntervalSince(last) < cooldown { return nil }
         lastFiredAt = now
 
-        let words = Self.words(in: text)
         let heard = text[words[match.wordRange.lowerBound].startIndex..<words[match.wordRange.upperBound - 1].endIndex]
         return MentionEvent(
             matchedVariant: match.variant,

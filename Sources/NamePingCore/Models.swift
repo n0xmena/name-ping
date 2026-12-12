@@ -108,6 +108,8 @@ public struct TranscriptSegment: Equatable, Sendable {
     public var end: TimeInterval
     public var isFinal: Bool
     public var lane: String
+    /// Aligned with the words in text when the recognizer supplies timing.
+    public var wordTimes: [ClosedRange<TimeInterval>] = []
 
     public init(text: String, start: TimeInterval, end: TimeInterval, isFinal: Bool, lane: String = "default") {
         self.text = text

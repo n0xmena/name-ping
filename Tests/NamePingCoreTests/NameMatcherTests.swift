@@ -252,3 +252,24 @@ private final class InMemoryDefaults: UserDefaults, @unchecked Sendable {
         }
     }
 }
+
+@Test func overlappingWindowsKeepIndependentOccurrences() {
+    for cooldown in [0.0, 20.0] {
+        let m = Harness(NameMatcher(profile: profile, cooldown: cooldown))
+        var fired: [Double] = []
+        for time in [1.0, 4.0, 24.0] {
+            for final in [false, true] {
+                let start = max(0, time - (final ? 2 : 3))
+                var segment = seg("Ananya here", start, start + 5, final: final)
+                segment.wordTimes = [time...(time + 0.4), (time + 0.5)...(time + 1)]
+                if m.process(segment, now: t0 + time) != nil { fired.append(time) }
+            }
+        }
+        #expect(fired == (cooldown == 0 ? [1, 4, 24] : [1, 24]))
+    }
+    let m = Harness(NameMatcher(profile: profile))
+    let fired = stride(from: 0.0, through: 30, by: 2.5).filter {
+        m.process(seg("Ananya", $0, $0 + 5), now: t0 + $0) != nil
+    }
+    #expect(fired == [0, 20])
+}

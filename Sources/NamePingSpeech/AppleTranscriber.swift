@@ -134,7 +134,7 @@ struct AppleLane: Sendable {
     @available(macOS 26, *)
     static func live(locale: Locale, hints: [String]) async -> Self? {
         let module = SpeechTranscriber(
-            locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: []
+            locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [.audioTimeRange]
         )
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]),
               let converter = ChunkConverter(to: format) else { return nil }
@@ -154,8 +154,15 @@ struct AppleLane: Sendable {
             }
         }, results: { output in
             for try await result in module.results {
-                output.yield(TranscriptSegment(text: String(result.text.characters),
-                    start: result.range.start.seconds, end: result.range.end.seconds, isFinal: result.isFinal, lane: locale.identifier))
+                var segment = TranscriptSegment(text: String(result.text.characters),
+                    start: result.range.start.seconds, end: result.range.end.seconds, isFinal: result.isFinal, lane: locale.identifier)
+                for run in result.text.runs {
+                    guard let time = run.audioTimeRange, time.start.seconds.isFinite, time.end.seconds.isFinite,
+                          time.end.seconds >= time.start.seconds else { continue }
+                    let words = result.text[run.range].characters.split { !$0.isLetter && !$0.isNumber }
+                    segment.wordTimes += Array(repeating: time.start.seconds...time.end.seconds, count: words.count)
+                }
+                output.yield(segment)
             }
         }, finish: { cancel in
             input.finish()
