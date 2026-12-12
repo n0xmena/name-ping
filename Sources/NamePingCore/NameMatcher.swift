@@ -151,7 +151,7 @@ public struct NameMatcher: Sendable {
             guard target.count >= minFuzzyLength, n <= words.count else { continue }
             for i in 0...(words.count - n) {
                 let candidate = Array(words[i..<i + n].joined().unicodeScalars)
-                if candidate == target || isMishearing(candidate, of: target) {
+                if candidate == target {
                     return Match(variant: variant.name, wordRange: i..<i + n, isFuzzy: true)
                 }
             }

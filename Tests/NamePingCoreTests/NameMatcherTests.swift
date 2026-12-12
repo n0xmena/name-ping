@@ -294,3 +294,11 @@ private final class InMemoryDefaults: UserDefaults, @unchecked Sendable {
     #expect(m.process(seg("Ann", 30, 31, final: false), now: t0 + 30) == nil)
     #expect(m.process(seg("Ann", 30, 31), now: t0 + 31) != nil)
 }
+
+@Test func automaticJoinRequiresExactSpelling() {
+    let martin = NameMatcher(profile: NameProfile(displayName: "Martin"))
+    #expect(martin.match(in: "Can you take part in this discussion") == nil)
+    let matcher = NameMatcher(profile: profile)
+    #expect(matcher.match(in: "an Anya")?.variant == "Ananya")
+    #expect(matcher.match(in: "ananyo")?.isFuzzy == true)
+}
