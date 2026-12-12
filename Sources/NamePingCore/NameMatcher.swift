@@ -79,6 +79,7 @@ public struct NameMatcher: Sendable {
         guard let match = candidate else { return nil }
 
         let words = Self.words(in: text)
+        guard segment.isFinal || match.wordRange.upperBound < words.count else { return nil }
         let range: ClosedRange<TimeInterval>
         if segment.wordTimes.count == words.count {
             let times = segment.wordTimes[match.wordRange]

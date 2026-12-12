@@ -34,9 +34,9 @@ private actor Recorder {
         try await pipeline.run(transcriber: transcriber, audio: audio) { await recorder.record($0) }
 
         let events = await recorder.events
-        #expect(events.map(\.matchedVariant) == ["Anu", "Ananya"])
-        #expect(events.map(\.snippet) == ["…okay so anu…", "…ananyo are you there…"])
-        #expect(events.map(\.heard) == ["anu", "ananyo"])
+        #expect(events.map(\.matchedVariant) == ["Ananya", "Ananya"])
+        #expect(events.map(\.snippet) == ["…okay so Ananya can you…", "…ananyo are you there…"])
+        #expect(events.map(\.heard) == ["Ananya", "ananyo"])
         #expect(events.map(\.at) == [t0, t0 + 60])
         #expect(transcriber.chunksReceived == 3)
     }

@@ -80,7 +80,7 @@ private func seg(_ text: String, _ start: TimeInterval, _ end: TimeInterval, fin
     @Test func partialToFinalFiresOnce() throws {
         let m = Harness(NameMatcher(profile: profile, cooldown: 0))
         #expect(m.process(seg("hey", 1.0, 1.4, final: false), now: t0) == nil)
-        let event = try #require(m.process(seg("hey anu", 1.0, 2.0, final: false), now: t0))
+        let event = try #require(m.process(seg("hey anu please", 1.0, 2.0, final: false), now: t0))
         #expect(event.matchedVariant == "Anu")
         #expect(m.process(seg("hey ananya can", 1.0, 2.6, final: false), now: t0 + 1) == nil)
         #expect(m.process(seg("hey ananya can you share", 1.1, 3.0), now: t0 + 2) == nil)
@@ -282,4 +282,15 @@ private final class InMemoryDefaults: UserDefaults, @unchecked Sendable {
     #expect(m.process(seg("Anu here", 10, 11, final: false), now: t0 + 10) != nil)
     #expect(m.process(seg("ANU", 14, 15), now: t0 + 14) == nil)
     #expect(m.process(seg("Ananya here", 10, 11.5), now: t0 + 21) == nil)
+}
+
+@Test func volatileTrailingNameWaitsForBoundaryOrFinal() {
+    let m = Harness(NameMatcher(profile: NameProfile(displayName: "Ann")))
+    #expect(m.process(seg("can Ann", 0, 1, final: false), now: t0) == nil)
+    #expect(m.process(seg("can Anna", 0, 1), now: t0) == nil)
+    #expect(m.process(seg("can Ann", 2, 3, final: false), now: t0 + 2) == nil)
+    #expect(m.process(seg("can Ann speak", 2, 4, final: false), now: t0 + 3) != nil)
+    #expect(m.process(seg("can Ann speak", 2, 4), now: t0 + 4) == nil)
+    #expect(m.process(seg("Ann", 30, 31, final: false), now: t0 + 30) == nil)
+    #expect(m.process(seg("Ann", 30, 31), now: t0 + 31) != nil)
 }
