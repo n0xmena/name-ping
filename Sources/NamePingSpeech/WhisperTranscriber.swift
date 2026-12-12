@@ -118,51 +118,36 @@ final class WhisperContext: NSObject, WhisperDecoding, @unchecked Sendable {
         var end: TimeInterval
     }
 
-    private static let queue = DispatchQueue(label: "dev.nameping.whisper", qos: .userInitiated)
-    private static let liveLock = NSLock()
-    nonisolated(unsafe) private static let live = NSHashTable<WhisperContext>.weakObjects() // guarded by liveLock
+    private static let registry = WhisperRegistry<WhisperContext> { value in
+        if let pointer = value.context { whisper_free(pointer) }
+        value.context = nil
+    }
 
-    /// Only touched on `queue` (or in deinit, when nothing else can).
+    /// Only touched on the registry queue.
     private var context: OpaquePointer?
     private let threads = Int32(max(1, min(8, ProcessInfo.processInfo.activeProcessorCount - 2)))
 
     private init(_ context: OpaquePointer) {
         self.context = context
         super.init()
-        Self.liveLock.withLock { Self.live.add(self) }
     }
 
-    deinit {
-        if let context { whisper_free(context) }
-    }
+    func free() { Self.registry.free(self) }
 
-    /// Idempotent. Must not be called from `queue`.
-    func free() {
-        Self.queue.sync {
-            if let context { whisper_free(context) }
-            context = nil
-        }
-    }
-
-    static func freeAll() {
-        for context in liveLock.withLock({ live.allObjects }) { context.free() }
-    }
+    static func freeAll() { registry.shutdown() }
 
     static func load(_ modelURL: URL) async -> WhisperContext? {
-        await withCheckedContinuation { continuation in
-            queue.async {
-                whisper_log_set({ _, _, _ in }, nil) // keep whisper.cpp quiet; never log transcripts
-                var params = whisper_context_default_params()
-                params.use_gpu = true
-                let context = whisper_init_from_file_with_params(modelURL.path, params)
-                continuation.resume(returning: context.map(WhisperContext.init))
-            }
+        await registry.load {
+            whisper_log_set({ _, _, _ in }, nil)
+            var params = whisper_context_default_params()
+            params.use_gpu = true
+            return whisper_init_from_file_with_params(modelURL.path, params).map(WhisperContext.init)
         }
     }
 
     func transcribe(_ samples: [Float], languages: [Language]) async -> [Segment]? {
         await withCheckedContinuation { continuation in
-            Self.queue.async {
+            Self.registry.queue.async {
                 continuation.resume(returning: self.transcribeNow(samples, languages: languages))
             }
         }
