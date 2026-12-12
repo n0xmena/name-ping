@@ -3,7 +3,7 @@
 Current: v0.1.0 (DMG, public repo github.com/n0xmena/name-ping).
 Next: **v0.2.0**. Tick each box when the fix is merged with a test. Details per item: [reviews/astra-review-1.md](reviews/astra-review-1.md).
 
-Flow: Astra fixes in its own T3 worktree -> fresh read-only Astra review -> CHANGELOG -> GitHub release v0.2.0.
+Flow: Astra fixes in its own T3 worktree -> fresh read-only review -> CHANGELOG -> GitHub release v0.2.0.
 
 ## v0.2.0 - Fixes (from Astra review 1)
 
@@ -51,8 +51,8 @@ Flow: Astra fixes in its own T3 worktree -> fresh read-only Astra review -> CHAN
 - [ ] **Silent listening**: keep detecting mentions while Zoom's own speaker is muted.
 
 ## Release v0.2.0
-- [ ] Final read-only Astra review passes
-- [ ] CHANGELOG.md written
+- [x] Final read-only review passes (Claude Opus 5.5)
+- [x] CHANGELOG.md written
 - [ ] DMG built and GitHub release published
 
 ## Ideas

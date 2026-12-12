@@ -4,6 +4,8 @@
 
 A macOS menu-bar app that taps you on the shoulder when someone says your name in a Zoom meeting.
 
+See the [changelog](CHANGELOG.md) for what changed in each release.
+
 ## What it is and why
 
 - For anyone who zones out in calls and misses the moment their name is said.
