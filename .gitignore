@@ -1,4 +1,39 @@
+# Build outputs
 .build/
 build/
 .swiftpm/
+DerivedData/
+*.xcarchive
+*.dSYM/
+*.dSYM.zip
+
+# Whisper model weights (downloaded at runtime to ~/Library/Application Support/NamePing/models)
+*.bin
+*.gguf
+ggml-*
+models/
+
+# Audio (never stored; e2e test clips are synthesized at test time into a temp dir and deleted)
+*.wav
+*.caf
+*.m4a
+*.aiff
+*.aif
+*.mp3
+*.flac
+Tests/**/Fixtures/audio/
+
+# Secrets and local config
+.env
+.env.*
+*.pem
+*.p12
+*.key
+*.mobileprovision
+*.provisionprofile
+.netrc
+credentials.json
+.claude/settings.local.json
+
+# macOS
 .DS_Store
