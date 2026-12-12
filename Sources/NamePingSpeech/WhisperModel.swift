@@ -15,10 +15,12 @@ public enum WhisperModel {
     public enum DownloadError: LocalizedError, Equatable {
         case httpStatus(Int)
         case checksumMismatch
+        case invalidInstalled
 
         public var errorDescription: String? {
             switch self {
             case let .httpStatus(code): "Model download failed (HTTP \(code))"
+            case .invalidInstalled: "Repair speech model"
             case .checksumMismatch: "Downloaded model failed its SHA-256 check"
             }
         }
@@ -31,18 +33,16 @@ public enum WhisperModel {
 
     public static var localURL: URL { directory.appending(path: fileName) }
 
-    private static let store = ModelStore(target: localURL, digest: sha256)
+    private static let store = ModelStore(target: localURL, digest: sha256, size: byteCount)
 
-    /// The file only appears at `localURL` after its checksum matched.
-    public static var isInstalled: Bool {
-        FileManager.default.fileExists(atPath: localURL.path)
-    }
+    public enum Status: Sendable { case missing, invalid, ready }
+
+    public static func status() async -> Status { await store.status() }
 
     /// Returns the local model, downloading and verifying it first if needed.
     /// `progress` reports 0...1 for the download.
-    public static func ensureInstalled(progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> URL {
-        if isInstalled { return localURL }
-        return try await store.install { try await download(to: $0, progress: progress) }
+    public static func ensureInstalled(repair: Bool = false, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> URL {
+        return try await store.install(repair: repair) { try await download(to: $0, progress: progress) }
     }
 
     static func sha256Hex(of url: URL) throws -> String {

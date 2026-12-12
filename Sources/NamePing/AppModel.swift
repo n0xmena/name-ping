@@ -8,6 +8,7 @@ import ServiceManagement
 @Observable
 final class AppModel {
     enum ModelState: Equatable {
+        case checking, needsRepair
         case notDownloaded
         case downloading(Double)
         case ready
@@ -15,7 +16,7 @@ final class AppModel {
         case cancelled
 
         func allowsPreparation(for engine: SpeechEngine) -> Bool {
-            engine == .apple || (self != .cancelled && self != .failed)
+            engine == .apple || (self != .cancelled && self != .failed && self != .needsRepair)
         }
 
         mutating func retry() {
@@ -69,7 +70,7 @@ final class AppModel {
     private(set) var resolvedEngine: ResolvedEngine?
     /// Selected languages Apple Speech can't handle on this Mac.
     private(set) var appleUnsupported: [Language] = []
-    private(set) var modelState: ModelState = WhisperModel.isInstalled ? .ready : .notDownloaded
+    private(set) var modelState: ModelState = .checking
     private(set) var audioPermission: PermissionStatus = AudioCapturePermission.status
     private(set) var alertsPermission: PermissionStatus = .notAsked
     private(set) var openAtLogin = SMAppService.mainApp.status == .enabled
@@ -100,6 +101,15 @@ final class AppModel {
         self.onboardingDone = defaults.bool(forKey: "onboardingDone")
         self.pipeline = MentionPipeline(matcher: NameMatcher(profile: profile, cooldown: cooldown))
 
+        Task {
+            let status = await WhisperModel.status()
+            guard modelState == .checking else { return }
+            switch status {
+            case .ready: modelState = .ready
+            case .missing: modelState = .notDownloaded
+            case .invalid: modelState = .needsRepair
+            }
+        }
         notifier.activate()
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
@@ -163,6 +173,10 @@ final class AppModel {
         if isPaused {
             return StatusLine(title: "Paused", detail: "Turn on to listen again", toggleOn: false, toggleEnabled: true)
         }
+        if modelState == .needsRepair {
+            return StatusLine(title: "Can't start Whisper", detail: "Repair speech model", isProblem: true,
+                              detailAction: { [weak self] in self?.repairWhisper() }, toggleOn: true, toggleEnabled: true)
+        }
         if resolvedEngine?.engine == .whisper {
             switch modelState {
             case let .downloading(fraction):
@@ -174,7 +188,7 @@ final class AppModel {
             case .failed:
                 return StatusLine(title: "Can't start Whisper", detail: "Download failed. Try again in Settings…", isProblem: true,
                                   detailAction: { [weak self] in self?.showSettings() }, toggleOn: true, toggleEnabled: true)
-            case .ready, .notDownloaded:
+            case .ready, .notDownloaded, .checking, .needsRepair:
                 break
             }
         }
@@ -224,6 +238,10 @@ final class AppModel {
         if engine == .whisper, modelState != .ready { Task { try? await downloadWhisperModel() } }
     }
 
+    func repairWhisper() {
+        Task { try? await downloadWhisperModel(repair: true) }
+    }
+
     func retryWhisper() {
         modelState.retry()
         Task { try? await downloadWhisperModel() }
@@ -249,20 +267,20 @@ final class AppModel {
 
     /// Downloads the Whisper model if needed. Shared by first use, onboarding and Settings.
     @discardableResult
-    func downloadWhisperModel() async throws -> URL {
-        guard !Task.isCancelled, modelState.allowsPreparation(for: .whisper) else { throw CancellationError() }
+    func downloadWhisperModel(repair: Bool = false) async throws -> URL {
+        guard !Task.isCancelled, repair || modelState.allowsPreparation(for: .whisper) else { throw CancellationError() }
         if let modelDownload { return try await modelDownload.value }
         let id = UUID()
         downloadID = id
         let task = Task { () throws -> URL in
-            try await WhisperModel.ensureInstalled { fraction in
+            try await WhisperModel.ensureInstalled(repair: repair) { fraction in
                 Task { @MainActor [weak self] in
                     if self?.downloadID == id, case .downloading = self?.modelState { self?.modelState = .downloading(fraction) }
                 }
             }
         }
         modelDownload = task
-        if !WhisperModel.isInstalled { modelState = .downloading(0) }
+        if modelState != .ready { modelState = .downloading(0) }
         do {
             let url = try await task.value
             guard modelDownload == task else { throw CancellationError() }
@@ -274,7 +292,11 @@ final class AppModel {
         } catch {
             if modelDownload == task {
                 modelDownload = nil
-                modelState = task.isCancelled ? .notDownloaded : .failed
+                if repair || (error as? WhisperModel.DownloadError) == .invalidInstalled {
+                    modelState = .needsRepair
+                } else {
+                    modelState = task.isCancelled ? .notDownloaded : .failed
+                }
             }
             throw error
         }

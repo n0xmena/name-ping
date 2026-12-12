@@ -16,7 +16,7 @@ private func fixtureDirectory() throws -> URL {
     let directory = try fixtureDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let target = directory.appending(path: "model")
-    let store = ModelStore(target: target, digest: digest)
+    let store = ModelStore(target: target, digest: digest, size: Int64(valid.count))
     let (opened, signal) = AsyncStream.makeStream(of: URL.self)
     let (release, resume) = AsyncStream.makeStream(of: Void.self)
     let first = Task {
@@ -43,4 +43,33 @@ private func fixtureDirectory() throws -> URL {
     _ = try await first.value
     #expect(try Data(contentsOf: target) == valid)
     #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == ["model"])
+}
+
+@Test func installedModelVerificationAndRepair() async throws {
+    let directory = try fixtureDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let target = directory.appending(path: "model")
+    let store = ModelStore(target: target, digest: digest, size: Int64(valid.count))
+    #expect(await store.status() == .missing)
+    try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
+    #expect(await store.status() == .invalid)
+    _ = try await store.install(repair: true) { try valid.write(to: $0) }
+    #expect(await store.status() == .ready)
+    try Data("short".utf8).write(to: target)
+    #expect(await store.status() == .invalid)
+    try Data("wrong fixture".utf8).write(to: target)
+    #expect(await store.status() == .invalid)
+    await #expect(throws: WhisperModel.DownloadError.invalidInstalled) {
+        _ = try await store.install { _ in Issue.record("Automatic repair") }
+    }
+    _ = try await store.install(repair: true) { try valid.write(to: $0) }
+    #expect(try Data(contentsOf: target) == valid)
+    let launch = ModelStore(target: target, digest: digest, size: Int64(valid.count))
+    for _ in 0..<3 {
+        #expect(await launch.status() == .ready)
+        _ = try await launch.install { _ in Issue.record("Repeated transfer") }
+    }
+    #expect(await launch.verificationCount == 1)
+    try Data("wrong fixture".utf8).write(to: target, options: .atomic)
+    #expect(await launch.status() == .invalid)
 }

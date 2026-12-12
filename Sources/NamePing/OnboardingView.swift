@@ -443,6 +443,8 @@ struct WhisperDownloadStatus: View {
             .padding(.top, Space.s2)
         case .ready where model.profile.engine == .whisper:
             Text("✓ Downloaded").font(.subheadline).foregroundStyle(Color.statusOK).padding(.top, Space.s2)
+        case .needsRepair:
+            Button("Repair speech model") { model.repairWhisper() }.buttonStyle(.link)
         case .cancelled:
             Button("Try again") { model.retryWhisper() }.buttonStyle(.link)
         case .failed:
