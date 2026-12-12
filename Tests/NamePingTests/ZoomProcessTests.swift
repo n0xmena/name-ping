@@ -18,3 +18,32 @@ import Testing
     #expect(ZoomProcess.select(records, clients: [10: client]) == [1, 2])
     #expect(ZoomProcess.select(records, clients: [:]).isEmpty)
 }
+
+@MainActor @Test func membershipChangesRetireTapsAndListener() throws {
+    var ids: [UInt32] = [1]
+    var change: (@MainActor () -> Void)?
+    var listeners = 0
+    var live: [UInt32] = []
+    var delivered: [UInt32] = []
+    var retired = 0
+    let monitor = ProcessMonitor(read: { ids }, subscribe: { callback in
+        change = callback
+        listeners += 1
+        return { listeners -= 1 }
+    })
+    try monitor.start { current in
+        if !live.isEmpty { retired += 1 }
+        live = current
+    }
+    for next: [UInt32] in [[1], [1, 2], [2], [], [3]] {
+        ids = next
+        change?()
+        change?()
+        #expect(live == next)
+        delivered += live
+    }
+    monitor.stop()
+    change?()
+    #expect(delivered == [1, 1, 2, 2, 3])
+    #expect(live.isEmpty && retired == 4 && listeners == 0)
+}

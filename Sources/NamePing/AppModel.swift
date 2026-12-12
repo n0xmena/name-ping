@@ -69,6 +69,7 @@ final class AppModel {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let notifier = Notifier()
     @ObservationIgnored private let pipeline: MentionPipeline
+    @ObservationIgnored private let processes = ProcessMonitor()
     @ObservationIgnored private var tap: ZoomAudioTap?
     @ObservationIgnored private var listenTask: Task<Void, Never>?
     @ObservationIgnored private var retryTask: Task<Void, Never>?
@@ -284,10 +285,16 @@ final class AppModel {
     private func reconcile() {
         let shouldListen = onboardingDone && !isPaused && zoomRunning && audioPermission != .denied
             && !launchOptions.demoMentions
-        if shouldListen, listenTask == nil {
-            startListening()
-        } else if !shouldListen {
-            stopListening()
+        guard shouldListen else { stopListening(); return }
+        do {
+            try processes.start { [weak self] ids in
+                self?.stopRun()
+                if !ids.isEmpty { self?.startListening() }
+            }
+            if !processes.ids.isEmpty, listenTask == nil { startListening() }
+        } catch {
+            captureError = error.localizedDescription
+            scheduleRetry()
         }
     }
 
@@ -304,7 +311,7 @@ final class AppModel {
             let tap = ZoomAudioTap()
             let audio: AsyncStream<AudioChunk>
             do {
-                audio = try tap.start()
+                audio = try tap.start(processes: processes.ids)
             } catch {
                 captureError = error.localizedDescription
                 listenTask = nil
@@ -370,6 +377,11 @@ final class AppModel {
     }
 
     private func stopListening() {
+        processes.stop()
+        stopRun()
+    }
+
+    private func stopRun() {
         retryTask?.cancel()
         retryTask = nil
         listenTask?.cancel()

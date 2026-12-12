@@ -31,9 +31,9 @@ final class ZoomAudioTap: @unchecked Sendable {
         commonFormat: .pcmFormatFloat32, sampleRate: AudioChunk.sampleRate, channels: 1, interleaved: false
     )!
 
-    func start() throws -> AsyncStream<AudioChunk> {
+    func start(processes: [AudioObjectID]) throws -> AsyncStream<AudioChunk> {
         do {
-            return try startTap()
+            return try startTap(processes: processes)
         } catch {
             stop()
             throw error
@@ -71,8 +71,7 @@ final class ZoomAudioTap: @unchecked Sendable {
 
     // MARK: Setup
 
-    private func startTap() throws -> AsyncStream<AudioChunk> {
-        let processes = try Self.zoomProcessObjects()
+    private func startTap(processes: [AudioObjectID]) throws -> AsyncStream<AudioChunk> {
         guard !processes.isEmpty else { throw TapError.noZoomAudioProcess }
 
         let description = CATapDescription(monoMixdownOfProcesses: processes)
