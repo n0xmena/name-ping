@@ -9,7 +9,7 @@ final class ProcessMonitor {
     private let subscribe: Subscription
     private var unsubscribe: (() -> Void)?
     private var changed: (([AudioObjectID]) -> Void)?
-    private var retry: Task<Void, Never>?
+    private var onFailure: (() -> Void)?
     private(set) var ids: [AudioObjectID] = []
 
     init(read: @escaping () throws -> [AudioObjectID] = ZoomAudioTap.zoomProcessObjects,
@@ -18,24 +18,22 @@ final class ProcessMonitor {
         self.subscribe = subscribe
     }
 
-    func start(_ changed: @escaping ([AudioObjectID]) -> Void) throws {
+    func start(onFailure: @escaping () -> Void = {}, _ changed: @escaping ([AudioObjectID]) -> Void) throws {
         guard unsubscribe == nil else { return }
         unsubscribe = try subscribe { [weak self] in self?.refresh() }
+        self.onFailure = onFailure
         self.changed = changed
         refresh()
     }
 
     private func refresh() {
         guard unsubscribe != nil else { return }
-        retry?.cancel()
         do {
             replace(try Array(Set(read())).sorted())
         } catch {
-            replace([])
-            retry = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(1))
-                if !Task.isCancelled { self?.refresh() }
-            }
+            let report = onFailure
+            stop()
+            report?()
         }
     }
 
@@ -48,9 +46,9 @@ final class ProcessMonitor {
     func stop() {
         unsubscribe?()
         unsubscribe = nil
-        retry?.cancel()
         replace([])
         changed = nil
+        onFailure = nil
     }
 
     private nonisolated static func observe(_ changed: @escaping @MainActor () -> Void) throws -> () -> Void {

@@ -65,7 +65,7 @@ final class AppModel {
     private(set) var recentMentions: [MentionEvent] = []
     /// True for 10 s after a mention (menu-bar glyph + unread dot).
     private(set) var isMentionHighlighted = false
-    private(set) var captureError: String?
+    var captureError: String? { recovery.problem }
     private(set) var resolvedEngine: ResolvedEngine?
     /// Selected languages Apple Speech can't handle on this Mac.
     private(set) var appleUnsupported: [Language] = []
@@ -83,7 +83,6 @@ final class AppModel {
     @ObservationIgnored private var tap: ZoomAudioTap?
     @ObservationIgnored private var listenTask: Task<Void, Never>?
     @ObservationIgnored private var healthTask: Task<Void, Never>?
-    @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var highlightTask: Task<Void, Never>?
     @ObservationIgnored private var downloadID = UUID()
     @ObservationIgnored private var modelDownload: Task<URL, Error>?
@@ -179,8 +178,9 @@ final class AppModel {
                 break
             }
         }
-        if let problem = recovery.problem {
-            return StatusLine(title: problem, detail: recovery.exhausted ? "Try again" : "Retrying…",
+        if let problem = captureError {
+            let action = recovery.failure == .format ? "Change audio output and try again" : "Try again"
+            return StatusLine(title: problem, detail: action,
                               isProblem: true, detailAction: { [weak self] in
                                   self?.stopListening()
                                   self?.reconcile()
@@ -268,6 +268,7 @@ final class AppModel {
             guard modelDownload == task else { throw CancellationError() }
             modelDownload = nil
             modelState = .ready
+            if recovery.failure == .download { recovery.reset() }
             reconcile() // start listening if an earlier attempt was waiting on the model
             return url
         } catch {
@@ -320,42 +321,51 @@ final class AppModel {
         let shouldListen = onboardingDone && !isPaused && zoomRunning && audioPermission != .denied
             && !launchOptions.demoMentions
         guard shouldListen else { stopListening(); return }
+        guard recovery.canStart else { return }
         do {
-            try processes.start { [weak self] ids in
-                self?.stopRun()
-                self?.recovery.reset()
-                if !ids.isEmpty { self?.startListening() }
+            try processes.start(onFailure: { [weak self] in self?.processReadFailed() }) { [weak self] ids in
+                guard let self else { return }
+                self.stopRun()
+                if !ids.isEmpty, self.recovery.canStart { self.startListening() }
             }
-            if !processes.ids.isEmpty, listenTask == nil, retryTask == nil, !recovery.exhausted { startListening() }
+            if !processes.ids.isEmpty, listenTask == nil, recovery.canStart { startListening() }
         } catch {
-            captureError = error.localizedDescription
-            scheduleRetry()
+            processReadFailed()
+        }
+    }
+
+    private func processReadFailed() {
+        guard recovery.canStart else { return }
+        fail(recovery.begin(), .capture)
+    }
+
+    private func fail(_ id: UUID, _ reason: EngineRecovery.Failure) {
+        if recovery.finish(id, failure: reason, teardown: stopRun) {
+            recovery.schedule { [weak self] in self?.reconcile() }
         }
     }
 
     private func startListening() {
-        retryTask?.cancel()
-        retryTask = nil
         let id = recovery.begin()
         listenTask = Task {
-            // A cancelled task has already been replaced; only clear our own slot.
-            guard let transcriber = await prepareTranscriber(run: id) else {
-                if !Task.isCancelled { listenTask = nil }
-                return
-            }
-            guard !Task.isCancelled else { return }
+            guard recovery.current == id, !Task.isCancelled else { return }
             let tap = ZoomAudioTap()
             let audio: AsyncStream<AudioChunk>
             do {
                 audio = try tap.start(processes: processes.ids)
+            } catch ZoomAudioTap.TapError.unsupportedFormat {
+                fail(id, .format)
+                return
             } catch {
-                captureError = error.localizedDescription
-                listenTask = nil
-                scheduleRetry() // Zoom may not have opened audio yet.
+                fail(id, .capture)
                 return
             }
-            captureError = nil
             self.tap = tap
+            guard let transcriber = await prepareTranscriber(run: id) else {
+                if recovery.current == id { stopRun() }
+                return
+            }
+            guard !Task.isCancelled, recovery.current == id else { return }
             healthTask = Task { [weak self] in
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(1))
@@ -378,7 +388,7 @@ final class AppModel {
             } catch {
                 failure = error as? SpeechFailure ?? .ended
             }
-            if recovery.finish(id, failure: failure, teardown: stopRun) { scheduleRetry() }
+            fail(id, .speech(failure))
         }
     }
 
@@ -397,17 +407,8 @@ final class AppModel {
             let model = try await downloadWhisperModel()
             return WhisperTranscriber(modelURL: model, languages: languages)
         } catch {
-            if !Task.isCancelled { captureError = "Speech engine: \(error.localizedDescription)" }
+            if !Task.isCancelled { fail(run, resolved.engine == .apple ? .assets : .download) }
             return nil
-        }
-    }
-
-    private func scheduleRetry() {
-        retryTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(5))
-            guard !Task.isCancelled else { return }
-            self?.retryTask = nil
-            self?.reconcile()
         }
     }
 
@@ -419,8 +420,6 @@ final class AppModel {
 
     private func stopRun() {
         recovery.invalidate()
-        retryTask?.cancel()
-        retryTask = nil
         healthTask?.cancel()
         healthTask = nil
         listenTask?.cancel()
@@ -428,7 +427,6 @@ final class AppModel {
         tap?.stop()
         tap = nil
         zoomAudioActive = false
-        captureError = nil
     }
 
     private func record(_ event: MentionEvent, run: UUID) {
