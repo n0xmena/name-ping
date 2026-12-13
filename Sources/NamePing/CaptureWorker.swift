@@ -25,7 +25,9 @@ final class CaptureWorker: @unchecked Sendable {
         timer.resume()
     }
 
-    var lostAudio: Bool { NPRingOverruns(ring) > 0 || queue.sync { gate.lostAudio } }
+    /// Grows with every ring overrun or timestamp gap; each one starts a new speech burst.
+    var captureGaps: Int { Int(NPRingOverruns(ring)) + queue.sync { gate.gaps } }
+    var recognitionBehind: Bool { queue.sync { gate.behind } }
     var lastSoundTime: TimeInterval { queue.sync { gate.lastSound } }
 
     func stop() {

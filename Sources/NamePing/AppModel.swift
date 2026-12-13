@@ -420,19 +420,26 @@ final class AppModel {
             }
             self.tap = tap
             healthTask = Task { [weak self] in
+                var gaps = 0
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(1))
                     guard let self, self.recovery.accepts(id), self.tap === tap else { return }
                     let status = tap.checkHealth()
                     self.zoomAudioActive = status.active
-                    if status.lostAudio {
-                        self.fail(id, .speech(.degraded))
-                        return
-                    }
                     if status.restart {
                         self.stopRun()
                         self.reconcile()
                         return
+                    }
+                    if status.recognitionBehind {
+                        self.fail(id, .speech(.degraded))
+                        return
+                    }
+                    if status.gaps != gaps {
+                        // Audio was lost while Zoom may be muted: restore sound; the gate has
+                        // already started a new burst.
+                        gaps = status.gaps
+                        self.updateQuietMode(.listeningStopped)
                     }
                     self.recovery.captureHealthy(id, now: ProcessInfo.processInfo.systemUptime)
                 }
@@ -446,6 +453,7 @@ final class AppModel {
                     guard let prepared else { stopRun(); return }
                     recognitionReady = true
                     zoomAudioActive = true
+                    burst.startReading()
                     try await pipeline.run(transcriber: prepared, audio: burst.audio, onSuppressed: {
                         await self.record(nil, run: id)
                     }) { event in

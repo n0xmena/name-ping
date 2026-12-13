@@ -24,7 +24,9 @@ private final class TestTap: ZoomCapture {
     var rejectUpdates = false
 
     func start(processes: [AudioObjectID]) throws -> AsyncStream<SpeechBurst> { gate.bursts }
-    func checkHealth() -> (restart: Bool, active: Bool, lostAudio: Bool) { (false, true, gate.lostAudio) }
+    func checkHealth() -> CaptureStatus {
+        CaptureStatus(restart: false, active: true, gaps: gate.gaps, recognitionBehind: gate.behind)
+    }
     func setQuietMode(_ mode: QuietMode) throws {
         if rejectUpdates { throw ZoomAudioTap.TapError.unsupportedFormat }
         changes.append(mode)
@@ -143,12 +145,67 @@ private final class BehindDecoder: WhisperDecoding {
     model.setListening(false)
 }
 
-@Test func speechGateReportsLostAudio() {
+@Test func speechGateReportsLostAudio() async {
     let gate = SpeechGate()
     let chunk = AudioChunk(samples: Array(repeating: 0.1, count: 320))
-    for _ in 0..<1500 { gate.feed(chunk) }
-    #expect(!gate.lostAudio)
     gate.feed(chunk)
-    #expect(gate.lostAudio)
+    var bursts = gate.bursts.makeAsyncIterator()
+    let burst = await bursts.next()
+    // Before the engine reads, overflow only drops the oldest waiting speech.
+    for _ in 0..<1500 { gate.feed(chunk) }
+    #expect(!gate.behind)
+    burst?.startReading()
+    gate.feed(chunk)
+    #expect(gate.behind && gate.gaps == 0)
     gate.finish()
+}
+
+/// Polls every 5 ms for at most `seconds`, then records a failure instead of spinning forever.
+@MainActor private func eventually(within seconds: Double = 5, _ condition: () -> Bool,
+                                   sourceLocation: SourceLocation = #_sourceLocation) async -> Bool {
+    let deadline = ContinuousClock.now + .seconds(seconds)
+    while !condition() {
+        guard ContinuousClock.now < deadline else {
+            Issue.record("Condition not met within \(seconds) s", sourceLocation: sourceLocation)
+            return false
+        }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    return true
+}
+
+@MainActor @Test(.timeLimit(.minutes(1))) func captureGapDisarmsQuietAndKeepsListening() async throws {
+    let model = AppModel(profile: NameProfile(displayName: "Ananya"), launchOptions: LaunchOptions())
+    let tap = TestTap()
+    let engine = FakeTranscriber()
+    defer { model.setListening(false) }
+    model.startListening(tap: tap, transcriber: engine)
+    tap.speak()
+    guard await eventually({ engine.chunksReceived >= 1 }) else { return }
+    model.setQuietMode(true)
+    #expect(model.quietMode == .armed)
+    // One skipped 512-frame I/O cycle at 48 kHz is 171 samples at 16 kHz.
+    tap.gate.feed(AudioChunk(samples: Array(repeating: 0.1, count: 320), startSample: 320 + 171))
+    guard await eventually({ engine.chunksReceived >= 2 && model.quietMode != .armed }) else { return }
+    try await Task.sleep(for: .seconds(1.5))
+    #expect(!tap.stopped && model.captureError == nil)
+    #expect(tap.changes == [.armed, .off] && tap.gate.started == 2)
+    model.setQuietMode(true)
+    #expect(model.quietMode == .armed)
+}
+
+@MainActor @Test(.timeLimit(.minutes(1))) func speechQueuedBeforeEngineReadsKeepsListening() async throws {
+    let model = AppModel(profile: NameProfile(displayName: "Ananya"), launchOptions: LaunchOptions())
+    let tap = TestTap()
+    defer { model.setListening(false) }
+    // 32 s of speech arrives while the engine is still being prepared (model download, asset install).
+    for _ in 0..<1600 { tap.speak() }
+    let engine = FakeTranscriber()
+    model.startListening(tap: tap, transcriber: engine)
+    guard await eventually({ engine.chunksReceived >= 1500 }) else { return }
+    try await Task.sleep(for: .seconds(1.5))
+    #expect(!tap.stopped && model.captureError == nil)
+    guard !tap.stopped else { return }
+    tap.speak()
+    _ = await eventually({ engine.chunksReceived >= 1501 })
 }

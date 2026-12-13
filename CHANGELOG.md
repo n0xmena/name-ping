@@ -4,7 +4,7 @@
 
 ### New features
 
-- **Quiet until my name** silences Zoom on this Mac while NamePing listens. Sound returns when someone says your name, even during the alert cooldown. Quiet also switches off if listening stops or recognition loses audio.
+- **Quiet until my name** silences Zoom on this Mac while NamePing listens. Sound returns when someone says your name, even during the alert cooldown. Quiet also switches off if listening stops or audio is lost.
 
 ### Fixes
 

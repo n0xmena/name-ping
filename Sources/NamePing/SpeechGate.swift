@@ -1,5 +1,6 @@
 import Foundation
 import NamePingCore
+import os
 import NamePingSpeech
 
 /// One continuous speech interval. Closing input lets the engine finalize and release its context.
@@ -8,11 +9,17 @@ final class SpeechBurst: Sendable {
     fileprivate let input: AsyncStream<AudioChunk>.Continuation
     private let completion = NSLock()
     private nonisolated(unsafe) var closed = false
+    private let reading: OSAllocatedUnfairLock<Bool>
     var ended: Bool { completion.withLock { closed } }
 
-    init() {
+    fileprivate init(reading: OSAllocatedUnfairLock<Bool>) {
+        self.reading = reading
         (audio, input) = AsyncStream.makeStream(of: AudioChunk.self, bufferingPolicy: .bufferingNewest(1500))
     }
+
+    /// Call when the engine starts reading. Overflow before then (model download, asset install)
+    /// only drops the oldest queued speech; it is not a recognition backlog.
+    func startReading() { reading.withLock { $0 = true } }
 
     fileprivate func close() {
         completion.withLock { closed = true }
@@ -29,7 +36,11 @@ final class SpeechGate {
     private var pending: [Float] = []
     private var position: Int64 = 0
     private var quietBlocks = 0
-    private(set) var lostAudio = false
+    private let reading = OSAllocatedUnfairLock(initialState: false)
+    /// Capture discontinuities. Each one closes the burst; it is not a recognition failure.
+    private(set) var gaps = 0
+    /// Recognition dropped queued speech after the engine started reading.
+    private(set) var behind = false
     private(set) var started = 0
     private(set) var lastSound = -TimeInterval.infinity
     var active: Bool { current != nil }
@@ -41,7 +52,7 @@ final class SpeechGate {
 
     func feed(_ chunk: AudioChunk) {
         if let start = chunk.startSample, start != position + Int64(pending.count) {
-            lostAudio = true
+            gaps += 1
             flush()
             preRoll.removeAll()
             position = start
@@ -60,10 +71,10 @@ final class SpeechGate {
             lastSound = ProcessInfo.processInfo.systemUptime
             quietBlocks = 0
             if current == nil {
-                let burst = SpeechBurst()
+                let burst = SpeechBurst(reading: reading)
                 current = burst
                 started += 1
-                if case .dropped = output.yield(burst) { lostAudio = true }
+                if case .dropped = output.yield(burst) { dropped() }
             }
             for prior in preRoll { submit(prior) }
             preRoll.removeAll(keepingCapacity: true)
@@ -86,7 +97,11 @@ final class SpeechGate {
     }
 
     private func submit(_ chunk: AudioChunk) {
-        if case .dropped = current?.input.yield(chunk) { lostAudio = true }
+        if case .dropped = current?.input.yield(chunk) { dropped() }
+    }
+
+    private func dropped() {
+        if reading.withLock({ $0 }) { behind = true }
     }
 
     private func flush() {

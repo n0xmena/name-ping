@@ -6,6 +6,15 @@ struct CaptureRoute: Equatable {
     var tapFormat: AVAudioFormat?
 }
 
+/// What the once-a-second health check sees. A capture gap (Core Audio glitch, ring overrun)
+/// only interrupts the current burst; recognition falling behind fails the run.
+struct CaptureStatus {
+    var restart: Bool
+    var active: Bool
+    var gaps = 0
+    var recognitionBehind = false
+}
+
 /// Driven by monotonic time even when the device stops calling us entirely.
 struct CaptureHealth {
     let route: CaptureRoute
