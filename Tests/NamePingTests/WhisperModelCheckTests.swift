@@ -29,16 +29,21 @@ private final class ModelFixture {
 
     deinit {
         try? FileManager.default.removeItem(at: directory)
+        // As scripts/verify-ui.sh does: have cfprefsd drop the domain, then delete its file.
+        // Removing it in-process leaves cfprefsd to write an empty plist later.
+        let delete = Process()
+        delete.executableURL = URL(filePath: "/usr/bin/defaults")
+        delete.arguments = ["delete", suite]
+        delete.standardError = FileHandle.nullDevice
+        if (try? delete.run()) != nil { delete.waitUntilExit() }
         let preferences = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Preferences")
-        for name in [suite, suite + ".args"] {
-            UserDefaults.standard.removePersistentDomain(forName: name)
-            try? FileManager.default.removeItem(at: preferences.appending(path: name + ".plist"))
-        }
+        try? FileManager.default.removeItem(at: preferences.appending(path: suite + ".plist"))
     }
 
     func appModel(engine: SpeechEngine, languages: Set<Language> = [.english]) -> AppModel {
+        // Registered values stay in memory, so the arguments domain never reaches disk.
         let arguments = UserDefaults(suiteName: suite + ".args")!
-        arguments.set(suite, forKey: "NPDefaultsSuite")
+        arguments.register(defaults: ["NPDefaultsSuite": suite])
         var profile = NameProfile(displayName: "Ananya")
         profile.engine = engine
         profile.languages = languages
