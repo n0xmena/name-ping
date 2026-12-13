@@ -1,7 +1,7 @@
 # NamePing roadmap
 
-Current: v0.1.0 (DMG, public repo github.com/n0xmena/name-ping).
-Next: **v0.2.0**. Tick each box when the fix is merged with a test. Details per item: [reviews/astra-review-1.md](reviews/astra-review-1.md).
+Current: v0.2.0 (DMG, public repo github.com/n0xmena/name-ping).
+Next: tag and publish **v0.2.0**. Tick each box when the fix is merged with a test. Details per item: [reviews/astra-review-1.md](reviews/astra-review-1.md).
 
 Flow: Astra fixes in its own T3 worktree -> fresh read-only review -> CHANGELOG -> GitHub release v0.2.0.
 
@@ -51,7 +51,8 @@ Flow: Astra fixes in its own T3 worktree -> fresh read-only review -> CHANGELOG 
 - [ ] **Silent listening**: keep detecting mentions while Zoom's own speaker is muted.
 
 ## Release v0.2.0
-- [x] Final read-only review passes (Claude Opus 5.5)
+- [x] Final read-only review (Claude Opus 5.5), review-2 fixes made
+- [x] Re-check (review 3) done; its findings F1–F3 fixed with tests
 - [x] CHANGELOG.md written
 - [ ] DMG built and GitHub release published
 
