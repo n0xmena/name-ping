@@ -16,26 +16,33 @@ public final class WhisperTranscriber: Transcriber, @unchecked Sendable {
     }
 
     private let load: @Sendable () async -> (any WhisperDecoding)?
+    private let verify: @Sendable () async -> Bool
     private let languages: [Language]
     private let options: Options
     private let lock = NSLock()
     private var task: Task<Void, Never>?
 
-    public init(modelURL: URL, languages: [Language], options: Options = .init()) {
+    /// `verify` runs before every model load (each new speech stretch). The default only stats the
+    /// file while it is unchanged and hashes it again if it changed.
+    public init(modelURL: URL, languages: [Language], options: Options = .init(),
+                verify: @escaping @Sendable () async -> Bool = { await WhisperModel.status() == .ready }) {
         self.load = { await WhisperContext.load(modelURL) }
+        self.verify = verify
         self.languages = languages.isEmpty ? [.english] : languages
         self.options = options
     }
 
-    init(options: Options, load: @escaping @Sendable () async -> (any WhisperDecoding)?) {
+    init(options: Options, verify: @escaping @Sendable () async -> Bool = { true },
+         load: @escaping @Sendable () async -> (any WhisperDecoding)?) {
         self.load = load
+        self.verify = verify
         self.languages = [.english]
         self.options = options
     }
 
     public func start(audio: AsyncStream<AudioChunk>) -> TranscriptStream {
         let (stream, continuation) = TranscriptStream.makeStream()
-        let (load, languages, options) = (load, languages, options)
+        let (load, verify, languages, options) = (load, verify, languages, options)
         let rate = AudioChunk.sampleRate
         let step = max(1, Int(min(options.step, 30) * rate))
         let overlap = max(0, Int(min(options.window, 30) * rate) - step)
@@ -46,6 +53,10 @@ public final class WhisperTranscriber: Transcriber, @unchecked Sendable {
             defer {
                 windows.producer.cancel()
                 continuation.finish()
+            }
+            guard await verify() else {
+                continuation.finish(throwing: SpeechFailure.modelInvalid)
+                return
             }
             guard let context = await load() else {
                 continuation.finish(throwing: SpeechFailure.whisperLoad)

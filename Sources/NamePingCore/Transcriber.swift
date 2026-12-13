@@ -3,7 +3,7 @@ import Foundation
 public typealias TranscriptStream = AsyncThrowingStream<TranscriptSegment, Error>
 
 public enum SpeechFailure: LocalizedError, Equatable {
-    case ended, degraded, whisperLoad, whisperDecode
+    case ended, degraded, whisperLoad, whisperDecode, modelInvalid
     case appleLocale(String)
 
     public var errorDescription: String? {
@@ -14,6 +14,7 @@ public enum SpeechFailure: LocalizedError, Equatable {
         case .ended: "Speech recognition stopped"
         case .whisperLoad: "Whisper couldn’t load its model"
         case .whisperDecode: "Whisper recognition failed"
+        case .modelInvalid: "Whisper’s model is damaged"
         }
     }
 }

@@ -78,7 +78,7 @@ final class AppModel {
     /// True for 10 s after a mention (menu-bar glyph + unread dot).
     private(set) var isMentionHighlighted = false
     var captureError: String? { recovery.problem }
-    private let selection = EngineSelection()
+    private let selection: EngineSelection
     var resolvedEngine: ResolvedEngine? { selection.resolved }
     /// Selected languages Apple Speech can't handle on this Mac.
     var appleUnsupported: [Language] { resolvedEngine?.unsupported ?? [] }
@@ -105,9 +105,11 @@ final class AppModel {
     @ObservationIgnored private lazy var onboardingWindow = OnboardingWindowController(model: self)
 
     init(profile: NameProfile, launchOptions: LaunchOptions, clock: @escaping @Sendable () -> Date = { Date() },
-         whisperFiles: WhisperFiles = WhisperFiles()) {
+         whisperFiles: WhisperFiles = WhisperFiles(),
+         appleLocales: @escaping SpeechEngineResolver.LocaleProvider = SpeechEngineResolver.availableLocales) {
         self.launchOptions = launchOptions
         self.whisperFiles = whisperFiles
+        selection = EngineSelection(provider: appleLocales)
         defaults = launchOptions.defaults
         let cooldown = defaults.object(forKey: "cooldownSeconds") as? Double ?? 20
         self.profile = profile
@@ -115,6 +117,7 @@ final class AppModel {
         self.soundEnabled = defaults.object(forKey: "soundEnabled") as? Bool ?? true
         self.onboardingDone = defaults.bool(forKey: "onboardingDone")
         self.pipeline = MentionPipeline(matcher: NameMatcher(profile: profile, cooldown: cooldown), clock: clock)
+        refreshEngine()
     }
 
     convenience init() {
@@ -143,14 +146,16 @@ final class AppModel {
 
         if launchOptions.demoMentions { seedDemoMentions() }
         refreshPermissions()
-        refreshEngine()
         refreshZoomState()
     }
 
     /// Hashing the 488 MB model costs time and memory, so launch verifies it only when Whisper is
-    /// selected. Otherwise `ensureInstalled` verifies it before Whisper first loads.
+    /// in use: selected, or the fallback for a language Apple Speech can't handle. Otherwise
+    /// `ensureInstalled` verifies it before Whisper first loads.
     func checkWhisperModelAtLaunch() async {
-        guard profile.engine == .whisper, modelState == .checking else { return }
+        guard modelState == .checking else { return }
+        let engine = await selection.value()?.engine ?? profile.engine
+        guard engine == .whisper, modelState == .checking else { return }
         let status = await whisperFiles.status()
         guard modelState == .checking else { return }
         switch status {
@@ -487,7 +492,13 @@ final class AppModel {
             } catch {
                 failure = error as? SpeechFailure ?? .ended
             }
-            fail(id, .speech(failure))
+            if failure == .modelInvalid {
+                // The model changed on disk after it was verified: offer Repair, don't retry.
+                modelState = .needsRepair
+                fail(id, .download)
+            } else {
+                fail(id, .speech(failure))
+            }
         }
     }
 
@@ -508,7 +519,8 @@ final class AppModel {
             }
             guard recovery.accepts(run) else { return nil }
             let model = try await downloadWhisperModel()
-            return WhisperTranscriber(modelURL: model, languages: languages)
+            let status = whisperFiles.status
+            return WhisperTranscriber(modelURL: model, languages: languages) { await status() == .ready }
         } catch {
             if !Task.isCancelled { fail(run, resolved.engine == .apple ? .assets : .download) }
             return nil

@@ -17,7 +17,7 @@ import os
 }
 
 @MainActor
-private final class TestTap: ZoomCapture {
+final class TestTap: ZoomCapture {
     let gate = SpeechGate()
     var changes: [QuietMode] = []
     var stopped = false
