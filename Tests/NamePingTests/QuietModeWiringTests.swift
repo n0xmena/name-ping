@@ -161,7 +161,7 @@ private final class BehindDecoder: WhisperDecoding {
 }
 
 /// Polls every 5 ms for at most `seconds`, then records a failure instead of spinning forever.
-@MainActor private func eventually(within seconds: Double = 5, _ condition: () -> Bool,
+@MainActor func eventually(within seconds: Double = 5, _ condition: () -> Bool,
                                    sourceLocation: SourceLocation = #_sourceLocation) async -> Bool {
     let deadline = ContinuousClock.now + .seconds(seconds)
     while !condition() {

@@ -49,9 +49,13 @@ public enum WhisperModel {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         var hasher = SHA256()
-        while let data = try handle.read(upToCount: 4 << 20), !data.isEmpty {
+        // FileHandle hands back autoreleased buffers. Drain each one so hashing holds a single
+        // 1 MB chunk, not the whole model, when no run loop pool is draining.
+        while try autoreleasepool(invoking: {
+            guard let data = try handle.read(upToCount: 1 << 20), !data.isEmpty else { return false }
             hasher.update(data: data)
-        }
+            return true
+        }) {}
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 

@@ -34,6 +34,14 @@ final class AppModel {
         var toggleEnabled: Bool
     }
 
+    /// The installed Whisper model, injectable for tests.
+    struct WhisperFiles: Sendable {
+        var status: @Sendable () async -> WhisperModel.Status = { await WhisperModel.status() }
+        var install: @Sendable (_ repair: Bool, _ progress: @escaping @Sendable (Double) -> Void) async throws -> URL = {
+            try await WhisperModel.ensureInstalled(repair: $0, progress: $1)
+        }
+    }
+
     static let zoomBundleID = ZoomProcess.clientID
 
     var profile: NameProfile {
@@ -81,6 +89,7 @@ final class AppModel {
 
     @ObservationIgnored let launchOptions: LaunchOptions
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let whisperFiles: WhisperFiles
     @ObservationIgnored private let notifier = Notifier()
     @ObservationIgnored private let pipeline: MentionPipeline
     private let recovery = EngineRecovery()
@@ -95,8 +104,10 @@ final class AppModel {
     @ObservationIgnored private lazy var settingsWindow = SettingsWindowController(model: self)
     @ObservationIgnored private lazy var onboardingWindow = OnboardingWindowController(model: self)
 
-    init(profile: NameProfile, launchOptions: LaunchOptions, clock: @escaping @Sendable () -> Date = { Date() }) {
+    init(profile: NameProfile, launchOptions: LaunchOptions, clock: @escaping @Sendable () -> Date = { Date() },
+         whisperFiles: WhisperFiles = WhisperFiles()) {
         self.launchOptions = launchOptions
+        self.whisperFiles = whisperFiles
         defaults = launchOptions.defaults
         let cooldown = defaults.object(forKey: "cooldownSeconds") as? Double ?? 20
         self.profile = profile
@@ -109,15 +120,7 @@ final class AppModel {
     convenience init() {
         let options = LaunchOptions()
         self.init(profile: NameProfile.load(from: options.defaults) ?? NameProfile(displayName: ""), launchOptions: options)
-        Task {
-            let status = await WhisperModel.status()
-            guard modelState == .checking else { return }
-            switch status {
-            case .ready: modelState = .ready
-            case .missing: modelState = .notDownloaded
-            case .invalid: modelState = .needsRepair
-            }
-        }
+        Task { await checkWhisperModelAtLaunch() }
         notifier.activate()
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
@@ -142,6 +145,19 @@ final class AppModel {
         refreshPermissions()
         refreshEngine()
         refreshZoomState()
+    }
+
+    /// Hashing the 488 MB model costs time and memory, so launch verifies it only when Whisper is
+    /// selected. Otherwise `ensureInstalled` verifies it before Whisper first loads.
+    func checkWhisperModelAtLaunch() async {
+        guard profile.engine == .whisper, modelState == .checking else { return }
+        let status = await whisperFiles.status()
+        guard modelState == .checking else { return }
+        switch status {
+        case .ready: modelState = .ready
+        case .missing: modelState = .notDownloaded
+        case .invalid: modelState = .needsRepair
+        }
     }
 
     /// Called once the app has finished launching.
@@ -316,15 +332,21 @@ final class AppModel {
         if let modelDownload { return try await modelDownload.value }
         let id = UUID()
         downloadID = id
+        let install = whisperFiles.install
         let task = Task { () throws -> URL in
-            try await WhisperModel.ensureInstalled(repair: repair) { fraction in
+            try await install(repair) { fraction in
                 Task { @MainActor [weak self] in
-                    if self?.downloadID == id, case .downloading = self?.modelState { self?.modelState = .downloading(fraction) }
+                    guard let self, self.downloadID == id else { return }
+                    switch self.modelState {
+                    case .downloading, .checking: self.modelState = .downloading(fraction)
+                    default: break
+                    }
                 }
             }
         }
         modelDownload = task
-        if modelState != .ready { modelState = .downloading(0) }
+        // An unverified model shows as downloading only once bytes arrive, not while it is hashed.
+        if modelState != .ready, modelState != .checking { modelState = .downloading(0) }
         do {
             let url = try await task.value
             guard modelDownload == task else { throw CancellationError() }

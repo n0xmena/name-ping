@@ -22,7 +22,7 @@
 - Whisper buffers incoming audio during loading and recognition, and reports when it falls behind.
 - Speech processing waits for sound, keeps the first words and releases the engine after five quiet minutes. Ordinary pauses no longer reload the model.
 - Cancelling a model download stays cancelled. Retrying a download cannot replace a working model with an incomplete file.
-- NamePing checks the installed Whisper model once per launch and offers **Repair speech model** if it is damaged.
+- NamePing checks the installed Whisper model before Whisper uses it (at launch only when Whisper is selected) and offers **Repair speech model** if it is damaged. The check reads the file in small pieces, so it adds almost no memory.
 - Pausing or quitting during recognition or model loading no longer leaves late alerts or unfinished cleanup.
 - The app and embedded Whisper framework now include both Apple Silicon and Intel binaries.
 - Internal changes reduce audio processing on the real-time thread, limit memory use, reduce idle wake-ups, simplify language selection and isolate screenshot mode from live audio.
