@@ -1,5 +1,7 @@
 # NamePing performance baseline
 
+> Update: the idle-memory regression found here (15 → 285 MB) is fixed in `6ad476f`. Idle footprint with Apple selected is now 14 MB (median of 3 launches, `footprint -p`, Zoom closed).
+
 14 December 2026 (IST) · Mac17,3 · Apple M5, 10 cores · 16 GiB RAM · macOS 26.6.2 (25G83) · native arm64
 
 Release builds from local `main` at `54ae980` (v0.1.0) and `v0.2-metrics` at `0ab7933` (v0.2.0). Zoom was installed and closed. The English speech assets and multilingual ggml-small model were already on disk. MB are decimal throughout.
