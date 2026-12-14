@@ -1,7 +1,7 @@
 # NamePing roadmap
 
-Current: v0.1.0 · v0.2.0 release pending (DMG, public repo github.com/n0xmena/name-ping).
-Next: tag and publish **v0.2.0**. Tick each box when the fix is merged with a test. Details per item: [reviews/astra-review-1.md](reviews/astra-review-1.md).
+Current: v0.2.0 (DMG, public repo github.com/n0xmena/name-ping).
+Next: see **Later**. Tick each box when the fix is merged with a test. Details per item: [reviews/astra-review-1.md](reviews/astra-review-1.md).
 
 Flow: Astra fixes in its own T3 worktree -> fresh read-only review -> CHANGELOG -> GitHub release v0.2.0.
 
@@ -54,7 +54,8 @@ Flow: Astra fixes in its own T3 worktree -> fresh read-only review -> CHANGELOG 
 - [x] Final read-only review (Claude Opus 5.5), review-2 fixes made
 - [x] Re-check (review 3) done; F1, F2 fixed with tests; F3 docs
 - [x] CHANGELOG.md written
-- [ ] DMG built and GitHub release published
+- [x] Performance baseline ([metrics/baseline-v0.2.md](metrics/baseline-v0.2.md)); idle-memory regression fixed
+- [x] DMG built and GitHub release published
 
 ## Ideas
 - (add here)
